@@ -36,10 +36,10 @@ internal static class HomeUiChecks
         model.ShowHomeCommand.Execute(null);pump(250);
         check("返回复用首页并保留所选实例",ReferenceEquals(home,host.Content) && model.SelectedInstance?.InstanceId==selected.Instance.InstanceId);
         model.LibraryQuery="";pump(60);
-        var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+        var navNames=new[]{"HomeNav","LibraryNav","RustNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
         window.Width=1280;window.Height=800;model.IsSidebarCollapsed=false;pump(200);
         var navY=navNames.Select(n=>Find<Button>(n).TranslatePoint(default,window)!.Value.Y).ToArray();
-        check("七项主导航顺序与参考图一致且连续排列",navY.Zip(navY.Skip(1),(a,b)=>b>a && b-a<60).All(x=>x));
+        check("八项主导航顺序与参考图一致且连续排列",navY.Zip(navY.Skip(1),(a,b)=>b>a && b-a<60).All(x=>x));
         click(Find<Button>("NetworkNav"));check("网络与连接导航打开真实网络设置且成为唯一设置选中项",model.IsNetworkSettingsPage && !model.IsGeneralSettingsPage && Find<Button>("NetworkNav").Classes.Contains("active") && !Find<Button>("SettingsEntry").Classes.Contains("active"));
         model.ShowHomeCommand.Execute(null);pump(180);
         foreach(var (width,height,name) in new[]{(1280,800,"reference-home-1280-light"),(1440,900,"reference-home-1440-dark")})

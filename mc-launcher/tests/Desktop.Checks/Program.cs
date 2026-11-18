@@ -49,6 +49,7 @@ internal static class Program
         if(args.Contains("--resource-native"))return ShellNativeChecks.Start(root,resources:true);
         if(args.Contains("--page-size-native"))return ShellNativeChecks.Start(root,pageSize:true);
         if(args.Contains("--controls-native"))return ShellNativeChecks.Start(root,controls:true);
+        if(args.Contains("--gray-native"))return ShellNativeChecks.Start(root,gray:true);
         if(args.Contains("--motion-preview-native"))return ShellNativeChecks.Start(root,preview:true);
         if(args.Contains("--workbench-native"))return ShellNativeChecks.Start(root,workbench:true);
         if(args.Contains("--real-game"))return RealGameChecks.Start(root);
@@ -119,6 +120,7 @@ internal static class Program
             if(args.Contains("--catalog-refinement")){CatalogRefinementChecks.Run(model,window,resourceFixture,installFixture,Pump,Check,Capture);Check("资源分类与版本检索无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} catalog refinement checks passed");return 0;}
             if(args.Contains("--resource-interaction")){ResourceInteractionChecks.Run(model,window,resourceFixture,root,Pump,Check,Capture);Check("资源交互无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} resource interaction checks passed");return 0;}
             if(args.Contains("--horizon")){HorizonUiChecks.Run(model,window,root,Pump,Check,Capture);Check("Rust 页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} Horizon UI checks passed");return 0;}
+            if(args.Contains("--gray")){var task=GrayUiChecks.Run(model,window,launch,root,ms=>{Pump(ms);return Task.CompletedTask;},false);PumpUntil(()=>task.IsCompleted,20000);task.GetAwaiter().GetResult();Check("灰度功能无绑定错误",log.Errors.Count==0);return 0;}
             if(args.Contains("--navigation-split")){NavigationSeparationChecks.Run(model,window,Pump,Check,Capture);Check("独立网络与设置无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} navigation separation checks passed");return 0;}
             if(args.Contains("--controls")){var task=ControlStyleChecks.Run(model,window,root,ms=>{Pump(ms);return Task.CompletedTask;},Check);task.GetAwaiter().GetResult();Check("控件样式无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} control style checks passed");return 0;}
             if(args.Contains("--navigation-fixes")){NavigationFixChecks.Run(model,window,Pump,Check,Capture);PageMotionChecks.Run(model,window,Pump,Check,()=>http.Requests);Check("导航修复无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} navigation fix checks passed");return 0;}
@@ -478,7 +480,8 @@ internal sealed class TestJava(string path) : IJavaLocator
 internal sealed class TestLauncher : IProcessLauncher
 {
     public int Starts; public LaunchPlan? Plan;
-    public IGameProcess Start(LaunchPlan plan,string log,IReadOnlyDictionary<string,string>? env=null) { Starts++; Plan=plan; return new TestProcess(); }
+    public IGameProcess? NextProcess;
+    public IGameProcess Start(LaunchPlan plan,string log,IReadOnlyDictionary<string,string>? env=null) { Starts++; Plan=plan; var process=NextProcess??new TestProcess();NextProcess=null;return process; }
     private sealed class TestProcess : IGameProcess { public int Id=>19442; public bool HasExited=>true; public Task<int> WaitForExitAsync(CancellationToken ct=default)=>Task.FromResult(0); public void Kill(){} public void Dispose(){} }
 }
 internal sealed class BindingLog : ILogSink

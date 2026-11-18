@@ -164,6 +164,8 @@ internal static class ResourceCenterChecks
         vm.BackToResourcesCommand.Execute(null);vm.SelectedSource=DownloadViewModel.ModrinthSource;
         vm.SelectedCategory=vm.Categories.First(c=>c.Category==DownloadCategory.Modpack&&!c.IsSeparator);vm.Query="";Wait(vm.SearchCommand.ExecuteAsync(null));
         item=vm.Results.Single();Wait(vm.OpenResourceCommand.ExecuteAsync(item));
+        pump(40);
+        check("整合包首次进入即可使用底部安装按钮",vm.ResourcePrimaryCommand.CanExecute(null)&&window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="InstallResourceRelease").IsEffectivelyEnabled);
         check("整合包默认展示封面和介绍",vm.ShowsPackOverview&&vm.HasPackCover&&vm.PackDescription.Contains("探索")&&!vm.PackDescription.Contains("[]("));
         vm.ShowPackVersionsCommand.Execute(null);pump(50);check("整合包版本入口独立显示",vm.ShowsResourceVersions&&!vm.ShowsPackOverview);
         old=vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old");fixture.Downloaded.Clear();
@@ -179,6 +181,7 @@ internal static class ResourceCenterChecks
         vm.ShowPackVersionsCommand.Execute(null);vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old"));pump(50);
         check("重新进入项目从磁盘识别已安装整合包",vm.ResourceIsInstalled&&vm.ResourceInstallButtonText=="启动游戏");
         vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-new"));pump(50);
+        check("切换到未安装包版本刷新底部安装按钮",vm.ResourcePrimaryCommand.CanExecute(null)&&window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="InstallResourceRelease").IsEffectivelyEnabled);
         check("未安装的其他包版本仍显示安装",!vm.ResourceIsInstalled&&vm.ResourceInstallButtonText.StartsWith("安装"));
         vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old"));
         Launcher.Application.Instances.InstanceDeletion.Delete(model.GameRoot,installedPack.InstanceId,installedPack.VersionId);model.TryUseGameRoot(model.GameRoot,out _);vm.RefreshInstalledResource();

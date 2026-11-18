@@ -98,7 +98,14 @@ public sealed class InstanceCloner
             ExperienceFiles.Write(Path.Combine(stage,InstanceMetadata.FileName),manifest.Metadata);
             ExperienceFiles.Write(Path.Combine(stage,"clone-info.json"),new InstanceCloneProvenance(request,manifest.VersionId,DurableExecution.Current is {} context?Path.GetFileName(context.Directory):null,manifest.Files.Count,total));
             Directory.CreateDirectory(Path.Combine(stage,".minecraft"));
-            ct.ThrowIfCancellationRequested();Directory.Move(stage,destination);
+            for(var attempt=0;;attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try{LongPath.MoveDirectory(stage,destination);break;}
+                // Windows scanners can briefly hold a directory without delete sharing.
+                catch(Exception ex)when(OperatingSystem.IsWindows()&&attempt<4&&(ex is UnauthorizedAccessException||ex is IOException&&(ex.HResult&0xffff) is 5 or 32))
+                {await Task.Delay(100*(attempt+1),ct).ConfigureAwait(false);}
+            }
             // The metadata is the source of truth; a missing index is rebuilt on next load.
             try{InstanceRegistry.Load(gameRoot).Register(request.DestinationId,manifest.VersionId,manifest.Metadata);}catch(IOException){ }
             progress?.Report(new(100,"试装副本已创建；原实例保持不变。"));

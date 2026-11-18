@@ -14,6 +14,7 @@
     <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="FieldBrush" Color="#EBEBEB" />
     <SolidColorBrush x:Key="HoverBrush" Color="#E0E0E0" />
+    <SolidColorBrush x:Key="ClearHoverBrush" Color="#00E6E2FA" />
     <SolidColorBrush x:Key="LineBrush" Color="#E7E7E7" />
     <SolidColorBrush x:Key="DividerBrush" Color="#D5D5D5" />
     <SolidColorBrush x:Key="TextBrush" Color="#191919" />
@@ -45,10 +46,15 @@
   <Style Selector="icons|UiIcon"><Setter Property="Width" Value="20" /><Setter Property="Height" Value="20" /><Setter Property="IsHitTestVisible" Value="False" /></Style>
   <Style Selector="icons|IconLabel">
     <Setter Property="Template"><ControlTemplate><StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsHitTestVisible="False">
-      <icons:UiIcon Kind="{TemplateBinding Icon}" Width="{TemplateBinding IconSize}" Height="{TemplateBinding IconSize}" Foreground="{TemplateBinding Foreground}" />
+      <Grid Width="{TemplateBinding IconSize}" Height="{TemplateBinding IconSize}">
+        <icons:UiIcon Name="LabelGlyph" Kind="{TemplateBinding Icon}" Width="{TemplateBinding IconSize}" Height="{TemplateBinding IconSize}" Foreground="{TemplateBinding Foreground}" />
+        <icons:FeedbackIcon Name="LabelSpinner" Foreground="{TemplateBinding Foreground}" IsVisible="False"/>
+      </Grid>
       <TextBlock Text="{TemplateBinding Text}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" VerticalAlignment="Center" />
     </StackPanel></ControlTemplate></Setter>
   </Style>
+  <Style Selector="icons|IconLabel.busy /template/ icons|UiIcon#LabelGlyph"><Setter Property="IsVisible" Value="False"/></Style>
+  <Style Selector="icons|IconLabel.busy /template/ icons|FeedbackIcon#LabelSpinner"><Setter Property="IsVisible" Value="True"/><Setter Property="State" Value="Loading"/></Style>
 
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="Microsoft YaHei UI, Noto Sans CJK SC, PingFang SC, Segoe UI, sans-serif" />
@@ -177,7 +183,7 @@
 
   <!-- Ghost / Quiet：透明底，hover 才出底色 -->
   <Style Selector="Button.quiet, Button.ghost, Button.icon">
-    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderThickness" Value="0" />
     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" /><Setter Property="HorizontalContentAlignment" Value="Left" />
   </Style>
   <Style Selector="Button.quiet:pointerover /template/ Border#Surface, Button.ghost:pointerover /template/ Border#Surface, Button.icon:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}" /><Setter Property="BorderBrush" Value="#00000000" /></Style>
@@ -187,7 +193,7 @@
   <!-- 导航项：选中 = 灰 pill + 共享蓝色竖条（竖条由 MainWindow 单独驱动） -->
   <Style Selector="Button.nav">
     <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Left" />
-    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="MinHeight" Value="38" />
+    <Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderThickness" Value="0" /><Setter Property="MinHeight" Value="38" />
   </Style>
   <Style Selector="Button.nav:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}" /></Style>
   <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource NavSelectedBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Style>
@@ -198,7 +204,7 @@
     鼠标扫过整排卡片时一片灰会盖掉封面与文字，读起来像被选中。
   -->
   <Style Selector="Button.tile:pointerover /template/ Border#Surface, Button.tile:pressed /template/ Border#Surface">
-    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="#00000000" />
+    <Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderBrush" Value="#00000000" />
   </Style>
 
   <!-- Danger：只在不可挽回的确认对话框里出现 -->
@@ -221,7 +227,7 @@
   <Style Selector=":is(Control)"><Setter Property="ToolTip.ShowDelay" Value="{x:Static local:MotionTokens.TooltipDelayMs}" /><Setter Property="ToolTip.BetweenShowDelay" Value="-1" /></Style>
   <Style Selector="ToolTip"><Setter Property="icons:PopupMotion.Enabled" Value="True" /><Setter Property="Background" Value="{DynamicResource FieldBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontSize" Value="12" /><Setter Property="Padding" Value="10,6" /></Style>
 
-  <Style Selector="ListBox"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="ListBox"><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /></Style>
   <Style Selector="ListBoxItem">
     <Setter Property="Padding" Value="12" /><Setter Property="Margin" Value="0,3" /><Setter Property="CornerRadius" Value="8" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="{x:Static local:MotionTokens.Hover}" Easing="{x:Static local:MotionEasing.Linear}" /></Transitions></Setter>
@@ -240,7 +246,7 @@
   <Style Selector="ProgressBar"><Setter Property="Foreground" Value="{DynamicResource AccentStrongBrush}" /></Style>
   <Style Selector="ProgressBar /template/ Border#PART_Indicator"><Setter Property="Background" Value="{DynamicResource AccentStrongBrush}" /></Style>
 
-  <Style Selector="Expander"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /></Style>
+  <Style Selector="Expander"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderThickness" Value="0" /></Style>
   <Style Selector="Expander:down">
     <Setter Property="Template"><ControlTemplate>
       <StackPanel Spacing="6">

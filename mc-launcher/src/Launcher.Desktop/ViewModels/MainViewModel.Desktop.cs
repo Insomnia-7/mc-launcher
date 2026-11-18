@@ -7,14 +7,14 @@ public sealed partial class MainViewModel
 {
     public bool IsLightTheme => _appearance?.IsEffectiveLight ?? false;
     public bool HasInstances => Instances.Count > 0;
-    public string InstanceCountText => $"{Instances.Count+HorizonInstances.Count} 个游戏实例";
+    public string InstanceCountText => $"Java {Instances.Count} · Rust {HorizonInstances.Count} 个实例";
     public string WorldVersion => SelectedInstance?.BaseVersion ?? "添加你的第一个世界";
     public string WorldDisplayName => SelectedGameName;
     public bool IsModpackSelection => SelectedInstance?.IsModpack == true;
     public string WorldKind => SelectedInstance is { IsModpack: true } ? "整合包" : SelectedInstance is { IsLoader: true } ? SelectedInstance.Subtitle : "原版 · Java Edition";
     public string MemoryText => $"{MemoryMb / 1024d:0.#} GB";
     public string JavaText => SelectedJava is { ExecutablePath: not null } java ? java.Title : "自动选择";
-    public string LaunchTitle => IsBusy ? "正在准备…" : "启动游戏";
+    public string LaunchTitle => IsSelectedGameStarting ? "正在启动…" : IsBusy ? "正在准备…" : "启动游戏";
     public string WorldCaption => HasInstances ? "你的世界，随时出发。" : "从一个新世界开始。";
     public bool HasOverlay => IsAccountsOpen || IsConfirmOpen || DataRestartRequired;
     public bool IsPreferencesOpen => IsAppearanceOpen;
@@ -45,7 +45,7 @@ public sealed partial class MainViewModel
             }
             if (e.PropertyName == nameof(MemoryMb)) OnPropertyChanged(nameof(MemoryText));
             if (e.PropertyName == nameof(SelectedJava)) OnPropertyChanged(nameof(JavaText));
-            if (e.PropertyName == nameof(IsBusy)) OnPropertyChanged(nameof(LaunchTitle));
+            if (e.PropertyName is nameof(IsBusy) or nameof(IsSelectedGameStarting) or nameof(SelectedInstance)) {OnPropertyChanged(nameof(LaunchTitle));if(e.PropertyName==nameof(SelectedInstance))OnPropertyChanged(nameof(IsSelectedGameStarting));}
         };
         Instances.CollectionChanged += (_, _) =>
         {

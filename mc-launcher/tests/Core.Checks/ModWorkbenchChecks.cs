@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Launcher.Application.Experience;
 using Launcher.Application.Instances;
 using Launcher.Application.Mods;
@@ -65,6 +67,23 @@ internal static class ModWorkbenchChecks
                 Check("已有目标目录不会被覆盖",await Reject(()=>cloner.CloneAsync(root,request))&&await File.ReadAllTextAsync(Path.Combine(copy,".minecraft","config","test.cfg"))=="trial change");
                 using var canceled=new CancellationTokenSource();canceled.Cancel();Check("取消复制不会暴露半成品实例",await Reject(()=>cloner.CloneAsync(root,new(id,"trial-canceled","取消副本"),ct:canceled.Token))&&!Directory.Exists(Path.Combine(root,"instances","trial-canceled")));
                 Check("副本路径不能逃出实例目录",await Reject(()=>cloner.CloneAsync(root,new(id,"../outside","错误副本"))));
+                if(OperatingSystem.IsWindows())
+                {
+                    SafeFileHandle? lease=null;Task released=Task.CompletedTask;
+                    try
+                    {
+                        var lockedClone=await cloner.CloneAsync(root,new(id,"trial-indexed","索引期间的副本"),new InlineProgress<TaskProgress>(p=>
+                        {
+                            if(lease is not null||!p.Detail.StartsWith("复制并校验"))return;
+                            var stage=Path.Combine(Directory.EnumerateDirectories(Path.Combine(root,".clone-staging")).Single(),"instance");
+                            lease=CreateFileW(stage,0,3,0,3,0x02000000,0);
+                            if(lease.IsInvalid)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                            released=Task.Run(async()=>{await Task.Delay(250);lease.Dispose();});
+                        }));
+                        await released;Check("Windows 短暂目录占用解除后完成原子发布副本",lockedClone.InstanceId=="trial-indexed"&&Directory.Exists(Path.Combine(root,"instances",lockedClone.InstanceId)));
+                    }
+                    finally{lease?.Dispose();await released;}
+                }
             }
             async Task ConflictChecks()
             {
@@ -111,4 +130,5 @@ internal static class ModWorkbenchChecks
         finally{ExperienceFiles.DeleteTree(root,Path.GetTempPath());}
     }
     private sealed class InlineProgress<T>(Action<T> report):IProgress<T>{public void Report(T value)=>report(value);}
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]private static extern SafeFileHandle CreateFileW(string name,uint access,uint share,nint security,uint creation,uint flags,nint template);
 }

@@ -75,6 +75,7 @@
             <StackPanel Spacing="16">
               <TextBlock Text="方隅" FontSize="24" FontWeight="SemiBold" />
               <TextBlock Text="{Binding LauncherCurrentVersion, StringFormat='当前版本：{0}'}" Classes="muted" />
+              <Expander Header="第三方组件许可"><TextBlock Text="{Binding ThirdPartyNotices}" TextWrapping="Wrap" Classes="label"/></Expander>
               <CheckBox x:Name="AutomaticLauncherUpdateToggle" Content="启动后在后台检查更新" IsChecked="{Binding AutomaticLauncherUpdates}" />
               <TextBlock Text="只在首屏显示后检查；发现新版会提示，由你确认后下载安装。" Classes="muted" TextWrapping="Wrap" />
               <Border Background="{DynamicResource FieldBrush}" CornerRadius="14" Padding="18">

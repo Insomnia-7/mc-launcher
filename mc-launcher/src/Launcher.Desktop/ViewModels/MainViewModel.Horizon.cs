@@ -29,20 +29,21 @@ public sealed partial class MainViewModel
     public bool IsHorizonPage=>ShellPage=="horizon";
     public bool HasHorizonInstances=>HorizonInstances.Count>0;
     public bool CanEditHorizon=>!HorizonBusy;
-    public string HorizonSelectedInfo=>SelectedHorizonInstance is {} instance?$"{instance.Build.Title}\n独立存档与配置 · 不使用 Java 模组加载器":"选择一个 Rust 实例后启动。";
+    public string HorizonSelectedInfo=>SelectedHorizonInstance is {} instance?$"{instance.Build.Title}\n独立存档与配置":"选择一个 Rust 实例后启动。";
     public void InitializeHorizon(HorizonClient client)
     {
         _horizon=client;
         foreach(var build in ExperienceFiles.Read<List<HorizonBuild>>(Path.Combine(client.Root,"builds.json"))??[])HorizonBuilds.Add(build);
         foreach(var instance in ExperienceFiles.Read<List<HorizonInstance>>(Path.Combine(client.Root,"instances.json"))??[])HorizonInstances.Add(instance);
         SelectedHorizonBuild=HorizonBuilds.LastOrDefault();SelectedHorizonInstance=HorizonInstances.FirstOrDefault();
-        HorizonInstances.CollectionChanged+=(_,_)=>{OnPropertyChanged(nameof(HasHorizonInstances));OnPropertyChanged(nameof(InstanceCountText));};
+        HorizonInstances.CollectionChanged+=(_,_)=>{OnPropertyChanged(nameof(HasHorizonInstances));OnPropertyChanged(nameof(InstanceCountText));RefreshRustBuildFilters();};
+        RefreshRustBuildFilters();
         OnPropertyChanged(nameof(HasHorizonInstances));OnPropertyChanged(nameof(InstanceCountText));
     }
     [RelayCommand] private void OpenHorizon(){BeforeMainNavigation?.Invoke();IsHorizonOpen=true;}
     partial void OnIsHorizonOpenChanged(bool value)=>NotifyWorkspaceNavigation();
-    partial void OnSelectedHorizonInstanceChanged(HorizonInstance? value)=>OnPropertyChanged(nameof(HorizonSelectedInfo));
-    partial void OnHorizonBusyChanged(bool value)=>OnPropertyChanged(nameof(CanEditHorizon));
+    partial void OnSelectedHorizonInstanceChanged(HorizonInstance? value){OnPropertyChanged(nameof(HorizonSelectedInfo));_=SelectRustInstanceAsync();}
+    partial void OnHorizonBusyChanged(bool value){OnPropertyChanged(nameof(CanEditHorizon));NotifyRustLaunch();}
     private async Task HorizonOperation(Func<CancellationToken,Task> action)
     {
         if(HorizonBusy)return;
@@ -57,6 +58,7 @@ public sealed partial class MainViewModel
     {
         ExperienceFiles.Write(Path.Combine(_horizon.Root,"builds.json"),HorizonBuilds.ToArray());
         ExperienceFiles.Write(Path.Combine(_horizon.Root,"instances.json"),HorizonInstances.ToArray());
+        foreach(var instance in HorizonInstances)ExperienceFiles.Write(Path.Combine(_horizon.GameDirectory(instance),"fangyu-instance.json"),instance);
     }
     private void AddHorizonBuild(HorizonBuild build)
     {
@@ -102,6 +104,7 @@ public sealed partial class MainViewModel
         var name=HorizonName.Trim();if(name.Length is 0 or >80){HorizonHint="请输入1–80个字符的实例名称。";return;}
         var instance=new HorizonInstance(Guid.NewGuid().ToString("N"),name,build);
         Directory.CreateDirectory(_horizon.GameDirectory(instance));HorizonInstances.Add(instance);SelectedHorizonInstance=instance;SaveHorizon();
+        RustTab=0;
         HorizonHint="Rust 实例已创建。首次启动前请准备游戏资源。";
     }
     private async Task<MicrosoftAccount> HorizonOwner(CancellationToken ct)
@@ -138,11 +141,16 @@ public sealed partial class MainViewModel
     {
         if(SelectedHorizonInstance is not {} instance){HorizonHint="请先选择 Rust 实例。";return;}
         if(_horizonRunning.Contains(instance.Id)){HorizonHint="这个 Rust 实例已经在运行。";return;}
-        var account=await HorizonOwner(ct);
-        HorizonHint="正在检查资源并启动 Rust 客户端…";
-        var process=await _horizon.StartAsync(instance,account,ct);
-        _horizonRunning.Add(instance.Id);HorizonHint=$"正在打开 {instance.Name} 的游戏窗口…";
-        _=WatchHorizon(process,instance);
+        _horizonStarting.Add(instance.Id);NotifyRustLaunch();
+        try
+        {
+            var account=await HorizonOwner(ct);
+            HorizonHint="正在检查资源并启动 Rust 客户端…";
+            var process=await _horizon.StartAsync(instance,account,ct);
+            _horizonRunning.Add(instance.Id);HorizonHint=$"正在打开 {instance.Name} 的游戏窗口…";
+            _=WatchHorizon(process,instance);
+        }
+        finally{if(!_horizonRunning.Contains(instance.Id)){_horizonStarting.Remove(instance.Id);NotifyRustLaunch();}}
     });
     private async Task WatchHorizon(Launcher.Application.Abstractions.IGameProcess process,HorizonInstance instance)
     {
@@ -150,13 +158,13 @@ public sealed partial class MainViewModel
         {
             while(!process.HasExited)
             {
-                if(process.TryShowWindow()){HorizonHint=$"{instance.Name} 的游戏窗口已打开。";break;}
+                if(process.TryShowWindow()){_horizonStarting.Remove(instance.Id);NotifyRustLaunch();HorizonHint=$"{instance.Name} 的游戏窗口已打开。";break;}
                 await Task.Delay(200);
             }
             var code=await process.WaitForExitAsync();HorizonHint=code==0?$"{instance.Name} 已退出。":$"Rust 客户端退出（{code}）。请查看实例目录中的 fangyu-launch.log 和 crash-reports。";
         }
         catch(Exception ex){HorizonHint="读取 Rust 客户端退出结果失败："+ErrorText.Describe(ex);}
-        finally{_horizonRunning.Remove(instance.Id);process.Dispose();}
+        finally{_horizonRunning.Remove(instance.Id);_horizonStarting.Remove(instance.Id);NotifyRustLaunch();if(SelectedHorizonInstance?.Id==instance.Id)_=SelectRustInstanceAsync();process.Dispose();}
     }
     [RelayCommand] private void OpenHorizonFolder()
     {

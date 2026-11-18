@@ -23,6 +23,13 @@ public sealed record HorizonCommandResult(int ExitCode, string Output, string Er
 public sealed partial class HorizonClient(HttpClient http, string dataRoot)
 {
     public string Root { get; } = Path.GetFullPath(Path.Combine(dataRoot, "horizon"));
+    public HorizonContent ContentClient {get;}=new(http);
+    public async Task<JsonElement> ContentApiAsync(HorizonBuild build,CancellationToken ct)
+    {
+        await ValidateBuildAsync(build,ct).ConfigureAwait(false);
+        using var api=await ApiAsync(build.Directory,ClientName,ct).ConfigureAwait(false);
+        return api.RootElement.TryGetProperty("content",out var content)?content.Clone():default;
+    }
     public static string ClientName => OperatingSystem.IsWindows() ? "horizon-client.exe" : "horizon-client";
     public static string PreparerName => OperatingSystem.IsWindows() ? "horizon-prepare.exe" : "horizon-prepare";
     public string GameDirectory(HorizonInstance instance) => Path.Combine(Root,"instances",SafeId(instance.Id));

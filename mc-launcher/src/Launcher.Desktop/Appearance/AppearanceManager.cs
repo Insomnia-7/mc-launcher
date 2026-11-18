@@ -71,6 +71,8 @@ public sealed class AppearanceManager : IDisposable
         SetBrush("MicaShellTintBrush", Color.Parse(light ? "#ECF7F8FA" : "#E6101114"), duration);
         SetBrush("MicaSidebarBrush", Color.Parse(light ? "#E6F1F2F5" : "#DE14161B"), duration);
         SetBrush("PrimaryTextBrush", Colors.White, TimeSpan.Zero);
+        var hover=Color.Parse(colors["HoverBrush"]);
+        SetBrush("ClearHoverBrush",Color.FromArgb(0,hover.R,hover.G,hover.B),TimeSpan.Zero);
 
         if (Avalonia.Application.Current is { } app)
             app.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;

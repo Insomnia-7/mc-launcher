@@ -33,14 +33,14 @@ internal static class StartupChecks
                 Check("启动标识仅显示图标，不包含方隅文字",splash.Mark.Children.Count==1&&splash.Mark.Children[0] is Image);
                 using(var image=new RenderTargetBitmap(new PixelSize(240,180),new Vector(96,96))){image.Render(splash);image.Save(Path.Combine(root,"startup-logo-transparent.png"),PngBitmapEncoderOptions.Default);}
                 main=new MainWindow{DataContext=model,Width=1280,Height=820};main.PrepareStartupEntrance();
-                var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+                var navNames=new[]{"HomeNav","LibraryNav","RustNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
                 var nav=navNames.Select(name=>main.FindControl<Button>(name)!).ToArray();
-                Check("主窗口展示前已准备七个导航入场",nav.Length==7&&nav.All(x=>x.Opacity==0));
+                Check("主窗口展示前已准备八个导航入场",nav.Length==8&&nav.All(x=>x.Opacity==0));
                 main.Show();splash.Close();await Task.Delay(350);
                 Check("主界面背景仍为原生实色",main.ActualTransparencyLevel==WindowTransparencyLevel.None&&main.Background is ISolidColorBrush{Color.A:255});
                 Check("导航项目由上至下错开进入",nav[0].Opacity>nav[4].Opacity&&nav[4].Opacity>=nav[6].Opacity);
                 await main.StartupEntranceCompletion;await Task.Delay(50);
-                Check("入场结束后七个导航完全显示可点击",nav.All(x=>x.Opacity==1&&x.IsHitTestVisible));
+                Check("入场结束后八个导航完全显示可点击",nav.All(x=>x.Opacity==1&&x.IsHitTestVisible));
                 Check("所有入场位移均已释放",!main.IsStartupEntranceActive&&nav.All(x=>(x.RenderTransform?.Value.M31??0)==0));
                 using(var image=new RenderTargetBitmap(new PixelSize(1280,820),new Vector(96,96))){image.Render(main);image.Save(Path.Combine(root,"startup-main-complete.png"),PngBitmapEncoderOptions.Default);}
                 main.Close();

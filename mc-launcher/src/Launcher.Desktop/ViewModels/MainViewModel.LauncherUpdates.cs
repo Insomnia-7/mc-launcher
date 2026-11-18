@@ -17,6 +17,12 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _automaticLauncherUpdates = true;
     [ObservableProperty] private string _launcherUpdatePreviousResult = "";
     public string LauncherCurrentVersion => BuildInfo.Version;
+    private static readonly Lazy<string> Licenses=new(()=>string.Join("\n\n",new[]{"Tomlyn","Horizon"}.Select(name=>
+    {
+        using var stream=typeof(MainViewModel).Assembly.GetManifestResourceStream("Launcher.Licenses."+name)!;
+        using var reader=new StreamReader(stream);return reader.ReadToEnd();
+    })));
+    public string ThirdPartyNotices=>Licenses.Value;
     public bool CanCheckLauncherUpdate => !IsCheckingLauncherUpdate && !IsUpdating;
     public bool CanInstallLauncherUpdate => CanUseWindowsUpdater && HasUpdate && CanCheckLauncherUpdate && !IsBusy && !Download.IsBusy && !IsModBusy;
     public bool CanUseWindowsUpdater => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();

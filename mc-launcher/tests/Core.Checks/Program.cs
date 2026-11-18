@@ -45,6 +45,7 @@ void Check(string name, bool condition, string? detail = null)
 }
 
 if(args.Contains("--runtime-mods")){RuntimeModChecks.Run(Check);Console.WriteLine($"Runtime mods: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;}
+if(args.Contains("--rust-content")){await HorizonContentChecks.Run(Check,args.Contains("--live"));Console.WriteLine($"Rust content: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;}
 
 if(args.Contains("--horizon"))
 {
