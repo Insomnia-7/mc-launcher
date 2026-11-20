@@ -57,6 +57,8 @@ public sealed class HorizonContent(HttpClient http)
         };
     }
     public static IReadOnlyList<HorizonInstalledContent> Installed(string game)=>ExperienceFiles.Read<List<HorizonInstalledContent>>(Path.Combine(game,".fangyu-content.json"))??[];
+    private static (string Id,string? WorldFile) RegistrationKey(HorizonInstalledContent item)
+        => (item.Id,item.Kind=="datapack"?item.Files.FirstOrDefault()?.Replace('\\','/'):null);
     private static string Safe(string value)=>Regex.IsMatch(value,"^[a-z0-9_]{1,64}$")?value:throw new InvalidDataException("Rust 资源标识无效。");
     public static bool AllowedUrl(HorizonProject project,HorizonRelease release)
     {
@@ -132,7 +134,12 @@ public sealed class HorizonContent(HttpClient http)
     {
         ExperienceFiles.RejectLinks(game);Directory.CreateDirectory(game);
         var stage=ExperienceFiles.Child(game,".fangyu-install-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(stage);
-        var paths=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);var records=Installed(game).ToList();var previous=records.ToDictionary(x=>x.Id);
+        var paths=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);var records=Installed(game).ToList();var previous=records.ToDictionary(RegistrationKey);
+        void Register(HorizonInstalledContent item)
+        {
+            records.RemoveAll(old=>RegistrationKey(old)==RegistrationKey(item));
+            records.Add(item);
+        }
         try
         {
             async Task Add(HorizonProject p,HorizonRelease r,bool on=true)
@@ -169,18 +176,18 @@ public sealed class HorizonContent(HttpClient http)
                         if(!allowed||entry.Length>67108864||(size+=entry.Length)>268435456)throw new InvalidDataException("整合包覆盖文件超出允许范围或大小。");
                         var file=ExperienceFiles.Child(stage,"files/"+relative);Directory.CreateDirectory(Path.GetDirectoryName(file)!);entry.ExtractToFile(file,true);paths[relative]=file;overrides.Add(relative);
                     }
-                    records.RemoveAll(x=>x.Id==p.Id);records.Add(new(p.Id,p.Name,p.Kind,r.Version,r.File.Sha256,overrides.ToArray(),on));
+                    Register(new(p.Id,p.Name,p.Kind,r.Version,r.File.Sha256,overrides.ToArray(),on));
                 }
                 else
                 {
                     var relative=ContentFile(p,r,world);var file=ExperienceFiles.Child(stage,"files/"+relative);Directory.CreateDirectory(Path.GetDirectoryName(file)!);await File.WriteAllBytesAsync(file,bytes,ct).ConfigureAwait(false);paths[relative]=file;
-                    records.RemoveAll(x=>x.Id==p.Id);records.Add(new(p.Id,p.Name,p.Kind,r.Version,r.File.Sha256,[relative],on));
+                    Register(new(p.Id,p.Name,p.Kind,r.Version,r.File.Sha256,[relative],on));
                 }
             }
             await Add(project,release);
             if(project.Kind is "shader" or "shaderpack")records=records.Select(x=>x.Kind is "shader" or "shaderpack"&&x.Id!=project.Id?x with{Enabled=false}:x).ToList();
             // Stage settings with the payload so cancellation/failure cannot leave a half-installed pack.
-            var changes=records.Where(x=>x.Kind!="modpack"&&(!previous.TryGetValue(x.Id,out var old)||old!=x)).ToArray();
+            var changes=records.Where(x=>x.Kind!="modpack"&&(!previous.TryGetValue(RegistrationKey(x),out var old)||old!=x)).ToArray();
             var mods=changes.Where(x=>x.Kind=="mod").ToDictionary(x=>"mod."+Safe(x.Id),x=>x.Enabled);
             if(mods.Count>0)
             {
@@ -240,7 +247,7 @@ public sealed class HorizonContent(HttpClient http)
         try
         {
             var paths=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);StageSettings(game,stage,paths,item,enabled??false);
-            var records=Installed(game).Where(x=>x.Id!=item.Id).ToList();
+            var records=Installed(game).Where(x=>RegistrationKey(x)!=RegistrationKey(item)).ToList();
             if(enabled==true&&item.Kind is "shader" or "shaderpack")records=records.Select(x=>x.Kind is "shader" or "shaderpack"?x with{Enabled=false}:x).ToList();
             if(enabled is {} on)records.Add(item with{Enabled=on});
             var metadata=Path.Combine(stage,"content.json");ExperienceFiles.Write(metadata,records);paths[".fangyu-content.json"]=metadata;

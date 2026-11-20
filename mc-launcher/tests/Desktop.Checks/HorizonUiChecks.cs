@@ -9,7 +9,7 @@ using Launcher.Infrastructure.Horizon;
 
 internal static class HorizonUiChecks
 {
-    public static void Run(MainViewModel model,MainWindow window,string root,Action<int> pump,Action<string,bool> check,Action<string,bool> capture)
+    public static void Run(MainViewModel model,MainWindow window,string root,Action<int> pump,Action<string,bool> check,Action<string,bool> capture,bool live=false)
     {
         void Complete(Task task){var watch=System.Diagnostics.Stopwatch.StartNew();while(!task.IsCompleted&&watch.ElapsedMilliseconds<30000)pump(20);task.GetAwaiter().GetResult();pump(100);}
         T Find<T>(string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
@@ -18,11 +18,14 @@ internal static class HorizonUiChecks
         check("Rust 页面有独立主导航",model.ShellPage=="horizon"&&!model.IsLibraryPage&&Find<Button>("RustNav").Classes.Contains("active")&&!Find<Button>("LibraryNav").Classes.Contains("active"));
         check("Rust 页面单独挂载",Find<AnimatedContentHost>("PageHost").Content is HorizonView);
         check("Rust 页面保留实例导航高亮背景",Find<Border>("NavSelection").IsVisible&&Find<Border>("NavIndicator").IsVisible);
+        check("空实例页可直接前往构建下载",window.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="RustEmptyBuildsButton"&&b.IsEffectivelyVisible&&b.IsEffectivelyEnabled));
         model.CreateHorizonInstanceCommand.Execute(null);
         check("未选择构建不能创建实例",model.HorizonInstances.Count==0&&model.HorizonHint.Contains("构建"));
         var directory=HorizonFixture.CreateBuild(Path.Combine(root,"native-fixture"));Complete(model.ImportHorizonBuildAsync(directory));
         check("导入完整构建会检测接口",model.HorizonBuilds.Count==1&&model.SelectedHorizonBuild?.Minecraft=="26.3");
-        model.RustTab=1;pump(100);
+        var buildsNav=Find<Button>("RustBuildsNav");
+        buildsNav.Command!.Execute(buildsNav.CommandParameter);pump(100);
+        check("客户端导航参数可以从真实控件进入客户端页",model.RustBuildsTab);
         check("Rust 页面提供本地扫描和清理按钮",Find<Button>("ScanHorizonButton").Command==model.ScanHorizonCommand&&Find<Button>("ClearHorizonCacheButton").Command==model.ClearHorizonCacheCommand);
         Complete(model.ScanHorizonCommand.ExecuteAsync(null));
         check("本地扫描刷新已导入构建且不重复",model.HorizonBuilds.Count==1&&model.HorizonHint.Contains("1 个"));
@@ -36,8 +39,28 @@ internal static class HorizonUiChecks
         check("Rust 实例不混入 Java 启动列表",model.Instances.Count==javaCount&&ReferenceEquals(java,model.SelectedInstance));
         check("侧栏分别计数 Java 与 Rust 实例",model.InstanceCountText==$"Java {javaCount} · Rust 2 个实例");
         model.RustTab=0;pump(100);
-        model.HorizonName="Rust 创造模式";model.RenameRustInstanceCommand.Execute(null);pump(80);
+        model.RustRenameText="Rust 创造模式";model.RenameRustInstanceCommand.Execute(null);pump(80);
         model.RustInstanceQuery="创造";pump(40);check("Rust 实例可以重命名和本地搜索",model.FilteredRustInstances.Count()==1&&model.SelectedHorizonInstance?.Name=="Rust 创造模式");
+        model.RustTab=2;pump(100);
+        var target=Find<ComboBox>("RustResourceTarget");
+        target.SelectedItem=model.HorizonInstances.First();pump(80);
+        check("实例筛选保留时仍能在资源页切换安装目标",target.IsEffectivelyVisible&&model.SelectedHorizonInstance==model.HorizonInstances.First()&&model.RustInstanceQuery=="创造");
+        if(live)
+        {
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while((model.RustCatalogBusy||model.RustCompatibilityStatus.StartsWith("正在"))&&watch.ElapsedMilliseconds<25000)pump(25);
+            model.SelectedRustResource=model.RustResources.FirstOrDefault(resource=>resource.Compatible);
+            pump(120);
+            check("实时官方模组索引有兼容结果且可安装",model.RustResources.Count>0&&Find<Button>("InstallRustResourceButton").IsEffectivelyEnabled);
+            capture("horizon-resources-live",true);
+        }
+        window.Width=900;window.Height=560;pump(150);
+        check("最小窗口保留资源列表高度及安装入口",Find<ListBox>("RustResourceList").Bounds.Height>=96&&Find<Button>("InstallRustResourceButton").IsEffectivelyVisible);
+        capture("horizon-resources-minimum",true);
+        model.ShowRustInstalledCommand.Execute(null);pump(60);
+        check("切到已安装时让出整个列表并保留安装目标",model.RustShowingInstalled&&target.SelectedItem==model.SelectedHorizonInstance&&!Find<ListBox>("RustResourceList").IsEffectivelyVisible);
+        window.Width=1180;window.Height=800;pump(60);
+        model.RustTab=0;pump(60);
         model.RustInstanceQuery="";pump(40);check("清空检索恢复所有 Rust 实例",model.FilteredRustInstances.Count()==2);
         var scanned=model.HorizonInstances.First();model.HorizonInstances.Remove(scanned);Complete(model.ScanRustInstancesCommand.ExecuteAsync(null));
         check("本地扫描可恢复已登记目录的实例",model.HorizonInstances.Count==2&&model.HorizonInstances.Any(i=>i.Id==scanned.Id));

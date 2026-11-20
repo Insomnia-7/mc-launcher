@@ -71,6 +71,18 @@ internal static class HorizonContentChecks
                 var resourceProject=project with{Id=id,Kind=kind,Versions=[resourceRelease]};using var resourceHttp=new HttpClient(new Handler(fileBytes));
                 await new HorizonContent(resourceHttp).InstallAsync(resourceProject,resourceRelease,index with{Projects=[resourceProject]},content,"26.3",root,"Test World",null,CancellationToken.None);
                 var record=HorizonContent.Installed(root).Single(x=>x.Id==id);Check("Rust "+kind+" 安装到正确目录",File.Exists(Path.Combine(root,record.Files[0]))&&(kind!="datapack"||record.Files[0].StartsWith("saves/Test World/datapacks/")));
+                if(kind=="datapack")
+                {
+                    await new HorizonContent(resourceHttp).InstallAsync(resourceProject,resourceRelease,index with{Projects=[resourceProject]},content,"26.3",root,"Second World",null,CancellationToken.None);
+                    var copies=HorizonContent.Installed(root).Where(x=>x.Id==id).ToArray();
+                    Check("同一 Rust 数据包在不同世界有独立登记",copies.Length==2);
+                    if(copies.Length==2)
+                    {
+                        var other=copies.Single(x=>x.Files[0].StartsWith("saves/Second World/"));
+                        HorizonContent.Change(root,other,null);
+                        Check("删除第二个世界的数据包不影响第一个世界",HorizonContent.Installed(root).Any(x=>x.Id==id&&x.Files[0]==record.Files[0])&&File.Exists(Path.Combine(root,record.Files[0])));
+                    }
+                }
                 HorizonContent.Change(root,record,false);Check("Rust "+kind+" 可禁用和删除",!HorizonContent.Installed(root).Single(x=>x.Id==id).Enabled);HorizonContent.Change(root,record,null);
             }
             if(live)
