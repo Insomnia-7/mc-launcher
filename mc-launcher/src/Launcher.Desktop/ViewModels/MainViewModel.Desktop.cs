@@ -7,7 +7,7 @@ public sealed partial class MainViewModel
 {
     public bool IsLightTheme => _appearance?.IsEffectiveLight ?? false;
     public bool HasInstances => Instances.Count > 0;
-    public string InstanceCountText => $"Java {Instances.Count} · Rust {HorizonInstances.Count} 个实例";
+    public string InstanceCountText => $"{Instances.Count + HorizonInstances.Count} 个实例";
     public string WorldVersion => SelectedInstance?.BaseVersion ?? "添加你的第一个世界";
     public string WorldDisplayName => SelectedGameName;
     public bool IsModpackSelection => SelectedInstance?.IsModpack == true;

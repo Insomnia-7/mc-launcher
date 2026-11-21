@@ -5,7 +5,7 @@
     <AssemblyName>MCLauncher.Desktop</AssemblyName>
     <RootNamespace>Launcher.Desktop</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <Version>1.0.0-preview.28-local.2</Version>
+    <Version>1.0.0-preview.28-local.3</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyTitle>方隅</AssemblyTitle>
     <Product>方隅</Product>
@@ -15,6 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../docs/third-party-tomlyn.txt" LogicalName="Launcher.Licenses.Tomlyn" />
     <EmbeddedResource Include="../../docs/third-party-horizon.md" LogicalName="Launcher.Licenses.Horizon" />
+    <EmbeddedResource Include="Assets/Horizon/zh-CN.tsv" LogicalName="Launcher.Horizon.zh-CN.tsv" />
     <AvaloniaResource Include="Assets/Brand/**" />
     <AvaloniaResource Include="Assets/Scenery/**" />
     <AvaloniaResource Include="Assets/Loaders/**" />

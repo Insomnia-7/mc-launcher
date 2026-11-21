@@ -60,6 +60,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>当前耗时命令的取消源。只在「真正干活」期间存在，命令返回前一定清掉，别让它活过命令生命周期。</summary>
     private CancellationTokenSource? _runningCts;
 
+    private readonly IResourcePresentationClient _resourcePresentation;
+
     public MainViewModel(
         ILogger<MainViewModel> logger,
         ILogger<DownloadViewModel> downloadLogger,
@@ -88,6 +90,7 @@ public sealed partial class MainViewModel : ObservableObject
         IForgeInstaller forgeInstaller, INeoForgeInstaller neoForgeInstaller, IResourcePresentationClient presentation)
     {
         _logger = logger;
+        _resourcePresentation = presentation;
         _secretProtector = secretProtector;
         _modUpdateInstaller = modUpdateInstaller;
         _skins = skins;

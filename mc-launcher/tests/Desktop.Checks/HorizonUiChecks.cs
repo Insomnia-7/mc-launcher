@@ -37,7 +37,7 @@ internal static class HorizonUiChecks
         model.HorizonName="Rust 生存世界";model.CreateHorizonInstanceCommand.Execute(null);model.CreateHorizonInstanceCommand.Execute(null);
         check("同名 Rust 实例保持不同标识",model.HorizonInstances.Count==2&&model.HorizonInstances[0].Id!=model.HorizonInstances[1].Id);
         check("Rust 实例不混入 Java 启动列表",model.Instances.Count==javaCount&&ReferenceEquals(java,model.SelectedInstance));
-        check("侧栏分别计数 Java 与 Rust 实例",model.InstanceCountText==$"Java {javaCount} · Rust 2 个实例");
+        check("侧栏总计实例且导航使用游戏实例",model.InstanceCountText==$"{javaCount+2} 个实例"&&Find<Button>("LibraryNav").Content is IconLabel {Text:"游戏实例"});
         model.RustTab=0;pump(100);
         model.RustRenameText="Rust 创造模式";model.RenameRustInstanceCommand.Execute(null);pump(80);
         model.RustInstanceQuery="创造";pump(40);check("Rust 实例可以重命名和本地搜索",model.FilteredRustInstances.Count()==1&&model.SelectedHorizonInstance?.Name=="Rust 创造模式");
@@ -52,13 +52,39 @@ internal static class HorizonUiChecks
             model.SelectedRustResource=model.RustResources.FirstOrDefault(resource=>resource.Compatible);
             pump(120);
             check("实时官方模组索引有兼容结果且可安装",model.RustResources.Count>0&&Find<Button>("InstallRustResourceButton").IsEffectivelyEnabled);
+            var downloadCounts=model.RustResources.Select(row=>row.Project.Downloads??-1).ToArray();
+            check("下载排行采用官方项目下载量",downloadCounts.Length>1&&downloadCounts[0]>0&&downloadCounts.SequenceEqual(downloadCounts.OrderDescending()));
+            model.RustQuery="更多照明";pump(60);
+            var lights=model.RustResources.SingleOrDefault(row=>row.Project.Id=="additional_lights");
+            check("中文译名和简介生效，兼容信息不显示校验哈希",lights is not null&&lights.Title.StartsWith("更多照明")&&lights.Summary.Contains("壁挂火把")&&!lights.Meta.Contains("SHA")&&lights.DownloadsText.Contains("次下载"));
+            model.RustQuery="Additional Lights";pump(40);
+            lights=model.RustResources.SingleOrDefault(row=>row.Project.Id=="additional_lights");
+            check("可用原名找到汉化后的项目",lights is not null&&lights.Title.StartsWith("更多照明"));
+            watch.Restart();
+            while(lights?.IconBytes is null&&watch.ElapsedMilliseconds<20000)pump(25);
+            check("作者图标链接和图像内容来自 Horizon 官方索引",lights?.Project.Icon?.Contains("/icons/additional_lights.")==true&&lights.IconBytes is {Length:>8});
+            model.RustQuery="";pump(80);
+            Find<ComboBox>("RustCatalogSort").SelectedIndex=1;pump(80);
+            var titles=model.RustResources.Select(row=>row.Title).ToArray();
+            check("可切换为中文名称排序",titles.SequenceEqual(titles.Order(StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"),true))));
+            Find<ComboBox>("RustCatalogSort").SelectedIndex=0;pump(450);
             capture("horizon-resources-live",true);
+            using var http=new HttpClient();
+            var game=new HorizonClient(http,AppPaths.DataDirectory).GameDirectory(model.SelectedHorizonInstance!);
+            var installed=new HorizonInstalledContent("additional_lights","Additional Lights","mod","3.1.4","fixture",[]);
+            Launcher.Application.Experience.ExperienceFiles.Write(Path.Combine(game,".fangyu-content.json"),new[]{installed});
         }
         window.Width=900;window.Height=560;pump(150);
         check("最小窗口保留资源列表高度及安装入口",Find<ListBox>("RustResourceList").Bounds.Height>=96&&Find<Button>("InstallRustResourceButton").IsEffectivelyVisible);
         capture("horizon-resources-minimum",true);
         model.ShowRustInstalledCommand.Execute(null);pump(60);
-        check("切到已安装时让出整个列表并保留安装目标",model.RustShowingInstalled&&target.SelectedItem==model.SelectedHorizonInstance&&!Find<ListBox>("RustResourceList").IsEffectivelyVisible);
+        check("切到已安装时让出整个列表并保留安装目标",model.RustShowingInstalled&&ReferenceEquals(target.SelectedItem,model.SelectedHorizonInstance)&&!Find<ListBox>("RustResourceList").IsEffectivelyVisible);
+        if(live)
+        {
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(model.RustInstalled.FirstOrDefault()?.IconBytes is null&&watch.ElapsedMilliseconds<5000)pump(25);
+            check("已安装列表使用同一个项目译名和原图",model.RustInstalled.SingleOrDefault() is {Name:"更多照明",IconBytes.Length:>8});
+        }
         window.Width=1180;window.Height=800;pump(60);
         model.RustTab=0;pump(60);
         model.RustInstanceQuery="";pump(40);check("清空检索恢复所有 Rust 实例",model.FilteredRustInstances.Count()==2);

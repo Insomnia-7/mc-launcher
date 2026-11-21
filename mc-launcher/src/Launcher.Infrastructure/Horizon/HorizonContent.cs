@@ -13,10 +13,8 @@ namespace Launcher.Infrastructure.Horizon;
 
 public sealed record HorizonContentIndex(int Schema,HorizonProject[] Projects,HorizonRevocation[] Revoked);
 public sealed record HorizonRevocation(string Id,string? Sha256,string Reason);
-public sealed record HorizonProject(string Id,string Kind,string Name,string Summary,string Description,string Source,string? Key,string[] Categories,HorizonRelease[] Versions)
-{
-    public string SignatureText=>string.IsNullOrEmpty(Key)?"作者未签名 · 校验 SHA-256":"校验作者签名及 SHA-256";
-}
+public sealed record HorizonProject(string Id,string Kind,string Name,string Summary,string Description,string Source,
+    string? Key,string[] Categories,HorizonRelease[] Versions,string? Icon=null,long? Downloads=null);
 public sealed record HorizonRelease(string Version,string Api,string Game,string? Published,HorizonPackage File,HorizonRequirement[]? Requires,string? Side=null,string[]? Capabilities=null);
 public sealed record HorizonRequirement(string Id,string Version,string Sha256);
 public sealed record HorizonPackage(string Name,string Url,long Size,string Sha256,string? Signature);

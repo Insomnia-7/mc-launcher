@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Launcher.App.ViewModels" xmlns:icons="using:Launcher.Desktop.Controls" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.LibraryView">
   <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="24">
     <Grid x:Name="LibraryHeading" ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel Spacing="8"><TextBlock Text="Java版" Classes="page-title"/><TextBlock Text="管理你的 Minecraft 版本与整合包。" Classes="muted"/></StackPanel>
+      <StackPanel Spacing="8"><TextBlock Text="游戏实例" Classes="page-title"/><TextBlock Text="管理你的 Minecraft 版本与整合包。" Classes="muted"/></StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button Content="导入"><Button.Flyout><MenuFlyout><MenuItem Header="导入整合包" Command="{Binding ImportModpackCommand}"/><MenuItem Header="导入文件夹" Command="{Binding ImportFolderCommand}"/><MenuItem Header="查找已有 Minecraft 目录" Command="{Binding AutoDetectGameRootCommand}"/></MenuFlyout></Button.Flyout></Button><Button Classes="primary" Command="{Binding CreateInstanceCommand}"><icons:IconLabel Icon="ActionPlus" Text="新建实例" Foreground="{Binding $parent[Button].Foreground}"/></Button></StackPanel>
     </Grid>
     <Grid x:Name="LibraryFilters" Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="12">

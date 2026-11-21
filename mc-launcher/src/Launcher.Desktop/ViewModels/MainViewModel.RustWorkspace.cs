@@ -5,17 +5,34 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.Application.Diagnostics;
 using Launcher.Application.Experience;
+using Launcher.Application.Mods;
 using Launcher.Infrastructure.Horizon;
 
 namespace Launcher.App.ViewModels;
 
-public sealed record RustCatalogEntry(HorizonProject Project,HorizonRelease Release,string Problem)
+public sealed partial class RustCatalogEntry(HorizonProject project,HorizonRelease release,string problem,
+    string name,string summary,int? rank) : ObservableObject
 {
-    public string Title=>Project.Name+" · "+Release.Version;
-    public string Meta=>"MC "+Release.Game+" · "+Release.Api+" · "+Project.SignatureText;
-    public string Hint=>Problem.Length==0?"适用于当前 Rust 实例":Problem;
-    public bool Compatible=>Problem.Length==0;
+    public HorizonProject Project { get; } = project;
+    public HorizonRelease Release { get; } = release;
+    public string Title => name + " · " + Release.Version;
+    public string Summary { get; } = summary;
+    public string Meta => "MC " + Release.Game + " · API " + Release.Api;
+    public string DownloadsText => Project.Downloads is >= 0 and var count
+        ? $"第 {rank} 名 · {ResourceChinese.Count(count)} 次下载" : "暂无下载统计";
+    public string Hint => Compatible ? "适用于当前 Rust 实例" : problem;
+    public bool Compatible => problem.Length == 0;
+    [ObservableProperty] private byte[]? _iconBytes;
 }
+
+public sealed partial class RustInstalledEntry(HorizonInstalledContent content,HorizonProject? project) : ObservableObject
+{
+    public HorizonInstalledContent Content { get; } = content;
+    public string? IconUrl => project?.Icon;
+    public string Name { get; } = HorizonChinese.Translate(content.Id,content.Name,project?.Summary??"").Name;
+    [ObservableProperty] private byte[]? _iconBytes;
+}
+
 public sealed partial class MainViewModel
 {
     [ObservableProperty] private int _rustTab;
@@ -24,19 +41,21 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _rustBuildFilter="全部构建";
     [ObservableProperty] private string? _rustWorld;
     [ObservableProperty] private RustCatalogEntry? _selectedRustResource;
-    [ObservableProperty] private HorizonInstalledContent? _selectedRustInstalled;
+    [ObservableProperty] private RustInstalledEntry? _selectedRustInstalled;
     [ObservableProperty] private string _rustCatalogHint="正在读取 Horizon 官方资源索引…";
     [ObservableProperty] private bool _rustCatalogBusy;
     [ObservableProperty] private bool _rustShowingInstalled;
     [ObservableProperty] private bool _rustCreatingInstance;
     [ObservableProperty] private string _rustRenameText="";
     [ObservableProperty] private bool _rustCompatibleOnly=true;
+    [ObservableProperty] private int _rustSortIndex;
     [ObservableProperty] private string _rustCompatibilityStatus="";
     public ObservableCollection<RustCatalogEntry> RustResources {get;}=[];
-    public ObservableCollection<HorizonInstalledContent> RustInstalled {get;}=[];
+    public ObservableCollection<RustInstalledEntry> RustInstalled {get;}=[];
     public ObservableCollection<string> RustWorlds {get;}=[];
     public ObservableCollection<string> RustBuildFilters {get;}=["全部构建"];
     private HorizonContentIndex? _rustIndex;
+    private CancellationTokenSource? _rustIcons;
     private JsonElement _rustContentApi;
     private readonly Dictionary<string,JsonElement> _rustApis=[];
     private readonly HashSet<string> _horizonStarting=[];
@@ -61,8 +80,8 @@ public sealed partial class MainViewModel
     public bool RustCanManageInstance=>CanEditHorizon&&RustHasSelection&&!RustInstanceRunning;
     public bool RustInstanceRunning=>SelectedHorizonInstance is {} instance&&_horizonRunning.Contains(instance.Id);
     public bool RustCanManageInstalled=>RustCanManageInstance&&SelectedRustInstalled is not null;
-    public bool RustCanToggleInstalled=>RustCanManageInstalled&&SelectedRustInstalled?.Kind!="modpack";
-    public string RustToggleTitle=>SelectedRustInstalled?.Enabled==true?"禁用":"启用";
+    public bool RustCanToggleInstalled=>RustCanManageInstalled&&SelectedRustInstalled?.Content.Kind!="modpack";
+    public string RustToggleTitle=>SelectedRustInstalled?.Content.Enabled==true?"禁用":"启用";
     public bool RustNoMatchingInstances=>HasHorizonInstances&&!FilteredRustInstances.Any();
     public bool RustCatalogEmpty=>!RustShowingInstalled&&RustResources.Count==0;
     public bool RustInstalledEmpty=>RustShowingInstalled&&RustInstalled.Count==0;
@@ -95,7 +114,7 @@ public sealed partial class MainViewModel
     public string RustKind=>RustTab switch{2=>"mod",3=>"modpack",4=>"resourcepack",5=>"datapack",_=>"shader"};
     public IEnumerable<HorizonInstance> FilteredRustInstances=>HorizonInstances.Where(i=>(RustBuildFilter=="全部构建"||i.Build.Title==RustBuildFilter)&&(RustInstanceQuery.Length==0||i.Name.Contains(RustInstanceQuery,StringComparison.OrdinalIgnoreCase)||i.Build.Title.Contains(RustInstanceQuery,StringComparison.OrdinalIgnoreCase)));
     public string RustInstanceCount=>$"{FilteredRustInstances.Count()} / {HorizonInstances.Count}";
-    public string RustInstalledDetails=>SelectedRustInstalled is {} item?$"{item.Name} · {item.Version}\n{(item.Enabled?"已启用":"已禁用")}\n"+string.Join("\n",item.Files):"选择已安装资源后可以禁用、启用或删除。";
+    public string RustInstalledDetails=>SelectedRustInstalled is {Content:{} item} row?$"{row.Name} · {item.Version}\n{(item.Enabled?"已启用":"已禁用")}\n"+string.Join("\n",item.Files):"选择已安装资源后可以禁用、启用或删除。";
     public string RustGraphicsInfo
     {
         get
@@ -112,11 +131,7 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private void OpenRustResources(){OpenHorizon();BrowseInstanceResources();}
     [RelayCommand] private void ShowRustDiscover()=>RustShowingInstalled=false;
-    [RelayCommand] private void ShowRustInstalled()
-    {
-        RefreshRustInstalled();
-        RustShowingInstalled=true;
-    }
+    [RelayCommand] private void ShowRustInstalled()=>RustShowingInstalled=true;
     [RelayCommand] private void BeginRustInstance()
     {
         if (!RustHasBuilds){RustTab=1;return;}
@@ -141,11 +156,17 @@ public sealed partial class MainViewModel
     partial void OnRustQueryChanged(string value)=>RefreshRustCatalog();
     partial void OnRustInstanceQueryChanged(string value)=>NotifyRustInstances();
     partial void OnRustBuildFilterChanged(string value)=>NotifyRustInstances();
-    partial void OnSelectedRustInstalledChanged(HorizonInstalledContent? value)=>NotifyRustInstalledSelection();
+    partial void OnSelectedRustInstalledChanged(RustInstalledEntry? value)=>NotifyRustInstalledSelection();
     partial void OnSelectedRustResourceChanged(RustCatalogEntry? value)=>NotifyRustInstall();
     partial void OnRustWorldChanged(string? value){NotifyRustInstall();if(RustDataTab)RefreshRustInstalled();}
     partial void OnRustCompatibleOnlyChanged(bool value)=>RefreshRustCatalog();
-    partial void OnRustShowingInstalledChanged(bool value)=>NotifyRustResourceLists();
+    partial void OnRustSortIndexChanged(int value)=>RefreshRustCatalog();
+    partial void OnRustShowingInstalledChanged(bool value)
+    {
+        if(value)RefreshRustInstalled();
+        else RefreshRustCatalog();
+        NotifyRustResourceLists();
+    }
     partial void OnRustCatalogBusyChanged(bool value)=>NotifyRustInstall();
     partial void OnRustCompatibilityStatusChanged(string value)=>NotifyRustInstall();
     partial void OnSelectedHorizonBuildChanged(HorizonBuild? value)=>NotifyRustBuild();
@@ -234,39 +255,76 @@ public sealed partial class MainViewModel
     }
     private void RefreshRustCatalog()
     {
+        if(RustShowingInstalled)return;
+        _rustIcons?.Cancel();
         var selectedId=SelectedRustResource?.Project.Id;
         RustResources.Clear();
-        if(_rustIndex is null)return;
+        if(_rustIndex is null||!RustResourcesTab)return;
         var instance=SelectedHorizonInstance;
-        var projects=_rustIndex.Projects.Where(p=>p.Kind==RustKind||RustKind=="shader"&&p.Kind=="shaderpack"||RustKind=="mod"&&p.Kind=="native-mod").ToArray();
+        var projects=_rustIndex.Projects.Where(p=>p.Kind==RustKind||RustKind=="shader"&&p.Kind=="shaderpack"||RustKind=="mod"&&p.Kind=="native-mod")
+            .OrderByDescending(p=>p.Downloads is >=0?p.Downloads:null)
+            .ThenBy(p=>p.Id,StringComparer.Ordinal).ToArray();
         var entries=new List<RustCatalogEntry>();
         var query=RustQuery.Trim();
-        foreach(var project in projects)
+        for(var index=0;index<projects.Length;index++)
         {
-            if(query.Length>0&&!string.Join(' ',project.Name,project.Id,project.Summary).Contains(query,StringComparison.OrdinalIgnoreCase))continue;
+            var project=projects[index];
+            var (name,summary)=HorizonChinese.Translate(project.Id,project.Name,project.Summary);
+            if(query.Length>0&&!string.Join(' ',name,summary,project.Name,project.Id,project.Summary).Contains(query,StringComparison.OrdinalIgnoreCase))continue;
             var versions=project.Versions.OrderByDescending(v=>v.Published).ToArray();
             var selected=instance is null?versions.FirstOrDefault():versions.FirstOrDefault(v=>HorizonContent.Compatibility(project,v,_rustIndex,_rustContentApi,instance.Build.Minecraft).Length==0)??versions.FirstOrDefault();
-            if(selected is not null)entries.Add(new(project,selected,instance is null?"请选择目标 Rust 实例":HorizonContent.Compatibility(project,selected,_rustIndex,_rustContentApi,instance.Build.Minecraft)));
+            if(selected is not null)entries.Add(new(project,selected,instance is null?"请选择目标 Rust 实例":HorizonContent.Compatibility(project,selected,_rustIndex,_rustContentApi,instance.Build.Minecraft),
+                name,summary,project.Downloads is >=0?index+1:null));
         }
         var compatibleOnly=RustCompatibleOnly&&instance is not null&&_rustContentApi.ValueKind==JsonValueKind.Object;
-        foreach(var entry in entries.Where(e=>!compatibleOnly||e.Compatible).OrderByDescending(e=>e.Compatible))
+        var visible=entries.Where(e=>!compatibleOnly||e.Compatible);
+        if(RustSortIndex==1)visible=visible.OrderBy(e=>e.Title,StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"),true));
+        foreach(var entry in visible)
             RustResources.Add(entry);
         SelectedRustResource=RustResources.FirstOrDefault(e=>e.Project.Id==selectedId);
         RustCatalogHint=RustResources.Count>0?$"Horizon 官方索引 · {RustResources.Count} 个结果":
             projects.Length==0?"Horizon 官方索引在此分类暂无项目。":
             entries.Count==0?"没有匹配的项目，请调整搜索词。":"没有兼容当前构建的结果，可取消「仅兼容」查看原因。";
         NotifyRustResourceLists();
+        _=LoadRustIconsAsync(RustResources.Select(entry=>(entry.Project.Icon,(Action<byte[]?>)(bytes=>entry.IconBytes=bytes))));
+    }
+
+    private async Task LoadRustIconsAsync(IEnumerable<(string? Url,Action<byte[]?> SetIcon)> entries)
+    {
+        _rustIcons?.Cancel();
+        using var cancellation=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _rustIcons=cancellation;
+        try
+        {
+            await Task.WhenAll(entries.Select(async entry =>
+            {
+                if(!Uri.TryCreate(entry.Url,UriKind.Absolute,out var icon)||icon.Scheme!=Uri.UriSchemeHttps||
+                   icon.Host!="horizon-rust.github.io"||!icon.AbsolutePath.StartsWith("/horizon-mods/icons/",StringComparison.Ordinal))return;
+                try
+                {
+                    var bytes=await _resourcePresentation.GetIconAsync(icon.AbsoluteUri,cancellation.Token);
+                    if(!cancellation.IsCancellationRequested)entry.SetIcon(bytes);
+                }
+                catch(Exception ex) when(ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException){}
+            }));
+        }
+        finally
+        {
+            if(ReferenceEquals(_rustIcons,cancellation))_rustIcons=null;
+        }
     }
     private void RefreshRustInstalled()
     {
-        var selectedId=SelectedRustInstalled?.Id;
+        var selectedId=SelectedRustInstalled?.Content.Id;
         RustInstalled.Clear();SelectedRustInstalled=null;
         if(SelectedHorizonInstance is {} instance)
             foreach(var item in HorizonContent.Installed(_horizon.GameDirectory(instance)).Where(i=>i.Kind==RustKind||RustKind=="shader"&&i.Kind=="shaderpack"))
                 if(!RustDataTab||RustWorld is {} world&&item.Files.Any(file=>file.Replace('\\','/').StartsWith($"saves/{world}/datapacks/",StringComparison.Ordinal)))
-                    RustInstalled.Add(item);
-        SelectedRustInstalled=RustInstalled.FirstOrDefault(i=>i.Id==selectedId);
+                    RustInstalled.Add(new(item,_rustIndex?.Projects.FirstOrDefault(project=>project.Id==item.Id)));
+        SelectedRustInstalled=RustInstalled.FirstOrDefault(i=>i.Content.Id==selectedId);
         NotifyRustResourceLists();
+        if(RustShowingInstalled)
+            _=LoadRustIconsAsync(RustInstalled.Select(entry=>(entry.IconUrl,(Action<byte[]?>)(bytes=>entry.IconBytes=bytes))));
     }
     [RelayCommand] private Task InstallRustResourceAsync()=>HorizonOperation(async ct=>
     {
@@ -279,7 +337,7 @@ public sealed partial class MainViewModel
     });
     [RelayCommand] private void ToggleRustResource()
     {
-        if(SelectedHorizonInstance is not {} instance||SelectedRustInstalled is not {} item||HorizonBusy)return;
+        if(SelectedHorizonInstance is not {} instance||SelectedRustInstalled?.Content is not {} item||HorizonBusy)return;
         if(_horizonRunning.Contains(instance.Id)){HorizonHint="请先退出此 Rust 实例。";return;}
         if(item.Kind=="modpack"){HorizonHint="整合包内的模组请在模组分类中分别管理。";return;}
         if(!item.Enabled&&_rustIndex?.Revoked.Any(r=>r.Id==item.Id&&(r.Sha256 is null||r.Sha256.Equals(item.Sha256,StringComparison.OrdinalIgnoreCase)))==true){HorizonHint="此资源已被上游撤回，不能启用。";return;}
@@ -287,15 +345,15 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private void DeleteRustResource()
     {
-        if(SelectedHorizonInstance is not {} instance||SelectedRustInstalled is not {} item||HorizonBusy)return;
+        if(SelectedHorizonInstance is not {} instance||SelectedRustInstalled is not {Content:{} item} row||HorizonBusy)return;
         if(_horizonRunning.Contains(instance.Id)){HorizonHint="请先退出此 Rust 实例。";return;}
-        AskConfirm("删除 Rust 资源？",item.Kind=="modpack"?"移除整合包记录，保留其中的模组、配置和世界；可在各分类中分别管理。":"删除所选资源文件，保留世界存档。",item.Name,"删除",async()=>await HorizonOperation(ct=>
+        AskConfirm("删除 Rust 资源？",item.Kind=="modpack"?"移除整合包记录，保留其中的模组、配置和世界；可在各分类中分别管理。":"删除所选资源文件，保留世界存档。",row.Name,"删除",async()=>await HorizonOperation(ct=>
         {HorizonContent.Change(_horizon.GameDirectory(instance),item,null);RefreshRustInstalled();return Task.CompletedTask;}));
     }
     [RelayCommand] private void OpenRustResourceFolder()
     {
         if(SelectedHorizonInstance is not {} instance)return;
-        var directory=SelectedRustInstalled is {Files.Length:>0} item?Path.GetDirectoryName(ExperienceFiles.Child(_horizon.GameDirectory(instance),item.Files[0]))!:_horizon.GameDirectory(instance);
+        var directory=SelectedRustInstalled?.Content is {Files.Length:>0} item?Path.GetDirectoryName(ExperienceFiles.Child(_horizon.GameDirectory(instance),item.Files[0]))!:_horizon.GameDirectory(instance);
         if(Directory.Exists(directory))Process.Start(new ProcessStartInfo(directory){UseShellExecute=true});
     }
     [RelayCommand] private void RenameRustInstance()

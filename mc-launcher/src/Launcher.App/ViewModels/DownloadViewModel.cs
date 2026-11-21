@@ -156,13 +156,13 @@ public sealed partial class DownloadViewModel : ObservableObject
         // 上两块：游戏本体 + 模组；中间一条线；下面四块是资源包类内容
         Categories =
         [
-            new(DownloadCategory.MinecraftVersion, "Java本体下载", "原版各版本，装好即可启动") { SelectCommand = SelectCategoryCommand },
-            new(DownloadCategory.Mod, "Java 模组", "需要适配版本的加载器") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.MinecraftVersion, "游戏本体下载", "原版各版本，装好即可启动") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.Mod, "模组", "需要适配版本的加载器") { SelectCommand = SelectCategoryCommand },
             new(DownloadCategory.Modpack, string.Empty, string.Empty, isSeparator: true) { SelectCommand = SelectCategoryCommand },
-            new(DownloadCategory.Modpack, "Java 整合包", "会新建一个版本") { SelectCommand = SelectCategoryCommand },
-            new(DownloadCategory.ResourcePack, "Java 资源包", "与加载器无关") { SelectCommand = SelectCategoryCommand },
-            new(DownloadCategory.Datapack, "Java 数据包", "与加载器无关") { SelectCommand = SelectCategoryCommand },
-            new(DownloadCategory.Shader, "Java 光影包", "需要 Oculus / Iris") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.Modpack, "整合包", "会新建一个版本") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.ResourcePack, "资源包", "与加载器无关") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.Datapack, "数据包", "与加载器无关") { SelectCommand = SelectCategoryCommand },
+            new(DownloadCategory.Shader, "光影包", "需要 Oculus / Iris") { SelectCommand = SelectCategoryCommand },
         ];
 
         SelectedCategory = Categories[0];

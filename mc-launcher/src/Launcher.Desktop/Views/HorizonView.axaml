@@ -174,11 +174,16 @@
         <Button Classes="nav" Classes.active="{Binding RustDataTab}" Content="数据包" Command="{Binding SetRustTabCommand}" CommandParameter="5"/>
         <Button Classes="nav" Classes.active="{Binding RustShadersTab}" Content="光影" Command="{Binding SetRustTabCommand}" CommandParameter="6"/>
       </WrapPanel>
-      <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="6">
         <Button Classes="nav" Classes.active="{Binding !RustShowingInstalled}" Content="发现" Command="{Binding ShowRustDiscoverCommand}"/>
         <Button Grid.Column="1" Classes="nav" Classes.active="{Binding RustShowingInstalled}" Content="已安装" Command="{Binding ShowRustInstalledCommand}"/>
         <TextBox Grid.Column="2" Text="{Binding RustQuery}" IsVisible="{Binding !RustShowingInstalled}" PlaceholderText="搜索资源" AutomationProperties.Name="搜索 Rust 资源"/>
         <CheckBox Grid.Column="3" IsChecked="{Binding RustCompatibleOnly}" IsVisible="{Binding !RustShowingInstalled}" Content="仅兼容" VerticalAlignment="Center"/>
+        <ComboBox x:Name="RustCatalogSort" Grid.Column="4" SelectedIndex="{Binding RustSortIndex, Mode=TwoWay}"
+                  IsVisible="{Binding !RustShowingInstalled}" AutomationProperties.Name="资源排序">
+          <ComboBoxItem Content="下载排行"/>
+          <ComboBoxItem Content="按名称"/>
+        </ComboBox>
       </Grid>
       <Border Grid.Row="3" Classes="inset" Padding="6">
         <Grid>
@@ -186,22 +191,29 @@
                    ItemsSource="{Binding RustResources}" SelectedItem="{Binding SelectedRustResource, Mode=TwoWay}" AutomationProperties.Name="Rust 资源搜索结果">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:RustCatalogEntry">
-                <StackPanel Spacing="3">
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock Text="{Binding Project.Summary}" Classes="muted" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock Text="{Binding Meta}" Classes="muted" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <icons:ResourceIcon Width="44" Height="44" Bytes="{Binding IconBytes}"/>
+                  <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8" RowSpacing="3">
+                    <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Project.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Summary}" ToolTip.Tip="{Binding Summary}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" Text="{Binding Meta}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DownloadsText}" Classes="muted"/>
+                  </Grid>
+                </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
           <ListBox Classes="rust-list" IsVisible="{Binding RustShowingInstalled}" ItemsSource="{Binding RustInstalled}"
                    SelectedItem="{Binding SelectedRustInstalled, Mode=TwoWay}" AutomationProperties.Name="已安装 Rust 资源">
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="horizon:HorizonInstalledContent">
-                <StackPanel Spacing="3">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock Text="{Binding Version}" Classes="muted"/>
-                </StackPanel>
+              <DataTemplate x:DataType="vm:RustInstalledEntry">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <icons:ResourceIcon Width="44" Height="44" Bytes="{Binding IconBytes}"/>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Content.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Content.Version}" Classes="muted"/>
+                  </StackPanel>
+                </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>

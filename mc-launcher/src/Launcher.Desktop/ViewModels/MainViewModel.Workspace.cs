@@ -76,7 +76,7 @@ public sealed partial class MainViewModel
         "multiplayer" => "联机",
         "detail" => SelectedGameName,
         "discover" => "资源",
-        _ => "Java版"
+        _ => "游戏实例"
     };
     public bool IsLibraryPage=>ShellPage is "library" or "detail";
     public bool IsDiscoverPage=>ShellPage=="discover";

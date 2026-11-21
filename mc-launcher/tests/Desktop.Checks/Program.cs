@@ -82,6 +82,9 @@ internal static class Program
         using var clientForHorizon=liveHorizon?new HttpClient():new HttpClient(http);
         using var services = LauncherServices.Create(s => { s.AddSingleton(clientForHorizon); s.AddSingleton<IJavaLocator>(new TestJava(javaPath)); s.AddSingleton<IProcessLauncher>(launch);s.AddSingleton<Launcher.Application.Accounts.IPlayerAppearanceClient>(appearanceFixture);s.AddSingleton<Launcher.Application.Accounts.ISkinService>(appearanceFixture); s.AddSingleton<IVersionMetaClient>(installFixture); s.AddSingleton<ILoaderMetaClient>(installFixture); s.AddSingleton<IDownloader>(installFixture); s.AddSingleton<Launcher.Application.Java.IJavaProvisioner>(installFixture); s.AddSingleton<IForgeInstaller>(installFixture); s.AddSingleton<INeoForgeInstaller>(installFixture); s.AddSingleton<Launcher.Application.Mods.IModrinthClient>(resourceFixture); s.AddSingleton<Launcher.Application.Mods.ICurseForgeClient>(resourceFixture); s.AddSingleton<Launcher.Application.Mods.IResourcePresentationClient>(resourceFixture); s.AddSingleton<IDownloader>(resourceFixture);
             s.AddSingleton(workbenchFixture.Plans);
+            if(liveHorizon)
+                s.AddSingleton<Launcher.Application.Mods.IResourcePresentationClient>(
+                    new Launcher.Infrastructure.Meta.ResourcePresentationClient(clientForHorizon,Path.Combine(root,"horizon-icons")));
             if(args.Contains("--workbench") || args.Contains("--multiplayer") || args.Contains("--home") || args.Contains("--components") || args.Contains("--showcase")) {var fixture=new MultiplayerFixture();s.AddSingleton(fixture);s.AddSingleton<Launcher.Application.Multiplayer.ILanWorldDiscovery>(fixture);s.AddSingleton<Launcher.Application.Multiplayer.IGameServerStatusClient>(fixture);s.AddSingleton<Launcher.Application.Multiplayer.IRoomNetwork>(fixture);}
             if(args.Contains("--live-catalog")||args.Contains("--live-scroll"))
             {
