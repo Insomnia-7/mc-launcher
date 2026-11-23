@@ -46,12 +46,22 @@ jobs:
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           dotnet mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.dll
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          & ./mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe --forge-pause
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          foreach($mode in @('version-inheritance','persistent-task-failures','launcher-update','pack-upgrade')){
+            dotnet mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.dll "--$mode"
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          }
           dotnet build mc-launcher/tests/Desktop.Checks -c Release -m:1
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           dotnet mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.dll "${{ runner.temp }}/desktop-checks"
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           foreach($mode in @('catalog-refinement','resource-interaction','resource-native','startup-native','instance-storage','library-storage')){
             dotnet mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.dll "${{ runner.temp }}/catalog-$mode" "--$mode"
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          }
+          foreach($scenario in @('missing','valid','builds','instances','locked','permission')){
+            dotnet mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.dll "${{ runner.temp }}/rust-registry-$scenario" "--horizon-registry=$scenario"
             if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           }
       - name: 打包自带运行环境的单文件

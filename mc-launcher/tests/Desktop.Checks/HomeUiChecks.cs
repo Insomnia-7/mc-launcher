@@ -47,7 +47,9 @@ internal static class HomeUiChecks
             window.Width=width;window.Height=height;model.SetThemeMode(name.Contains("dark")?ThemeMode.Dark:ThemeMode.Light);pump(250);
             var hero=Find<Border>("HomeHeroBanner");var page=Find<Grid>("PageContent");
             check($"{width} 横条横跨整个内容区且比例约7.6比1",Math.Abs(hero.Bounds.Width/(hero.Bounds.Height)-7.6)<0.15 && Math.Abs(hero.Bounds.Width-Find<Grid>("HomeLayout").Bounds.Width)<2);
-            check($"{width} 横条使用真实位图且白色标题准确",Find<Image>("HomeBannerImage").Source is Bitmap && Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的 MC 联机体验");
+            check($"{width} 透明横条直接露出窗口背景且标题准确",
+                hero.Background is ISolidColorBrush { Color.A: 0 } && Find<Image>("HomeWindowBackground").Source is Bitmap &&
+                Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的 MC 联机体验");
             check($"{width} 四卡网格左右比1.65且上下列对齐",Math.Abs(Find<Border>("HomeQuickLaunchCard").Bounds.Width/Find<Border>("HomeNetworkStatusCard").Bounds.Width-1.65)<0.02 && Math.Abs(Find<Border>("HomeQuickLaunchCard").Bounds.Width-Find<Border>("HomeInstancesCard").Bounds.Width)<1 && Math.Abs(Find<Border>("HomeNetworkStatusCard").Bounds.Width-Find<Border>("HomeShortcutsCard").Bounds.Width)<1);
             var shortcuts=Find<Grid>("HomeShortcuts");var buttons=shortcuts.Children.OfType<Button>().ToArray();
             check($"{width} 六个快捷按钮以三列两行排列",buttons.Length==6 && buttons.Select((b,i)=>Grid.GetRow(b)==i/3 && Grid.GetColumn(b)==i%3).All(x=>x));

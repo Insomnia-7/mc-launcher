@@ -18,14 +18,14 @@ internal sealed class ResourceFixture : IModrinthClient, ICurseForgeClient, IRes
     public readonly List<string> Downloaded=[];
     public int Icons,Translations,ExactCfFile,Searches;
     public bool FailVersions,FailTranslations,MixedReleases;
-    public string? LastQuery;
+    public string? LastQuery,LastTag;
     public int CatalogCount, LastLimit, LastOffset;
     public bool FailPage;
     public TaskCompletionSource<ModrinthSearchResponse>? PendingSearch;
     public TaskCompletionSource<IReadOnlyList<ResourceTag>>? PendingCategories;
     public Task<IReadOnlyList<ResourceTag>> GetCategoriesAsync(DownloadCategory category,CancellationToken ct=default)
     {
-        if(PendingCategories is {} pending){PendingCategories=null;return pending.Task.WaitAsync(ct);}
+        if(PendingCategories is {} pending)return pending.Task.WaitAsync(ct);
         return Task.FromResult<IReadOnlyList<ResourceTag>>([new("adventure","冒险探索","类型"),new("utility","实用功能","类型")]);
     }
     public TaskCompletionSource<IReadOnlyList<ModrinthVersion>>? PendingVersions;
@@ -45,6 +45,11 @@ internal sealed class ResourceFixture : IModrinthClient, ICurseForgeClient, IRes
     private static ModrinthFile File(string name)
     { var data=FileBytes(name);return new("https://fixture.invalid/"+name,name,data.Length,true,new(Convert.ToHexString(SHA1.HashData(data)).ToLowerInvariant(),null)); }
     public static ModrinthVersion Version(string id,string number,string game,string loader,string file,params ModrinthDependency[] deps)=>new(id,"sodium",number,number,[game],[loader],DateTimeOffset.Parse("2026-10-20T00:00:00Z"),[File(file)],deps){Downloads=15000,VersionType="release"};
+    public Task<ModrinthSearchResponse> SearchAsync(ResourceSearchRequest request,CancellationToken ct=default)
+    {
+        LastTag=request.Tag;
+        return SearchAsync(request.Query,request.Category,request.GameVersion,request.Loader,request.Limit,request.Offset,ct);
+    }
     public Task<ModrinthSearchResponse> SearchAsync(string q,DownloadCategory category,string? game=null,string? loader=null,int limit=20,int offset=0,CancellationToken ct=default)
     {
         Searches++;LastQuery=q;LastLimit=limit;LastOffset=offset;
@@ -112,7 +117,7 @@ internal static class ResourceCenterChecks
         check("资源列表显示加载器、下载量和更新时间",item.LoadersText.Contains("Fabric")&&item.LoadersText.Contains("NeoForge")&&item.DownloadsText.Contains("亿")&&item.UpdatedText.Contains("2026-10-20"));
         check("项目图标使用真实图片数据",item.IconBytes?.Length>0&&fixture.Icons>0);
         check("中文名称保留英文原名，中文检索映射原项目",item.DisplayTitle=="钠"&&item.HasOriginalTitle&&item.Title=="Sodium"&&fixture.LastQuery=="sodium");
-        check("中文简介显示来源并保留原文",item.DescriptionText.Contains("中文简介")&&item.TranslationHint.Contains("MCIM")&&item.Description=="fixture original description");
+        check("中文简介显示翻译提示并保留原文",item.DescriptionText.Contains("中文简介")&&item.TranslationHint.Contains("在线翻译")&&item.Description=="fixture original description");
         capture("resources-list",true);
         var resultsScroll=window.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>c.Name=="ResourceResultsScroll");
         var searchPanel=window.GetVisualDescendants().OfType<Border>().Single(c=>c.Name=="ResourceSearchPanel");

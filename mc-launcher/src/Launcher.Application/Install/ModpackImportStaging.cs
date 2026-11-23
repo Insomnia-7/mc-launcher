@@ -122,11 +122,12 @@ internal sealed class ModpackImportStaging : IDisposable
         foreach(var path in _createdDirectories.AsEnumerable().Reverse())
             try {if(Directory.Exists(path)&&!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);}
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) {CleanupFailures.Add(path);}
+        if(_changes.Count>0) Launcher.Application.Operations.DurableExecution.Current?.PreserveRecovery();
     }
     public void Cleanup()
     {
         // Preserve the backup if a locked original could not be restored.
-        if(_changes.Count>0) {CleanupFailures.Add(Root);Launcher.Application.Operations.DurableExecution.Current?.PreserveRecovery();return;}
+        if(_changes.Count>0) {CleanupFailures.Add(Root);return;}
         try {LongPath.DeleteDirectory(Root);}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) {CleanupFailures.Add(Root);}
     }

@@ -13,8 +13,8 @@ internal static class WorkspaceUiChecks
         // This fixture represents a managed Fangyu library, including when switching back to it.
         File.WriteAllText(Path.Combine(model.GameRoot,".fangyu-library"),"1");
         T Find<T>(string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
-        model.ShowInstancesCommand.Execute(null);model.SelectedTheme=model.ThemeChoices.Single(t=>t.Id=="glacier");window.Width=1180;window.Height=800;pump(120);
-        check("主导航分为游戏库资源角色任务设置",new[]{"LibraryNav","DiscoverNav","WardrobeEntry","TaskCenterEntry","SettingsEntry"}.All(n=>Find<Button>(n).IsEffectivelyVisible)&&model.IsLibraryPage);
+        model.ShowInstancesCommand.Execute(null);model.SetLibraryLayoutCommand.Execute("cards");model.SelectedTheme=model.ThemeChoices.Single(t=>t.Id=="glacier");window.Width=1180;window.Height=800;pump(120);
+        check("游戏实例、Rust、资源、任务和设置入口可见",new[]{"LibraryNav","RustNav","DiscoverNav","TaskCenterEntry","SettingsEntry"}.All(n=>Find<Button>(n).IsEffectivelyVisible)&&model.IsLibraryPage);
         check("游戏库集中展示所有实例",model.LibraryEntries.Count==model.Instances.Count&&Find<ItemsControl>("LibraryCards").IsEffectivelyVisible);
         model.LibraryQuery="no-such-game-98765";pump(40);check("搜索无匹配保留明确空状态",model.LibraryHasNoResults&&model.LibraryEntries.Count==0);
         model.LibraryQuery="1.21.4";pump(40);check("游戏库可按游戏版本搜索",model.LibraryEntries.Any(e=>e.Instance.BaseVersion=="1.21.4")&&model.LibraryEntries.All(e=>(e.Name+e.Meta).Contains("1.21.4")));
@@ -54,12 +54,13 @@ internal static class WorkspaceUiChecks
         var originalRoot=model.GameRoot;var otherRoot=Path.Combine(root,"other-game-root");var version=Path.Combine(otherRoot,"versions","1.21.4");Directory.CreateDirectory(version);
         foreach(var suffix in new[]{".json",".jar"})File.Copy(Path.Combine(originalRoot,"versions","1.21.4","1.21.4"+suffix),Path.Combine(version,"1.21.4"+suffix));
         File.WriteAllText(Path.Combine(otherRoot,".fangyu-library"),"1");
+        model.SetLibraryLayoutCommand.Execute("cards");pump(60);
         Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT",null);
         check("可切换到另一测试游戏目录",model.TryUseGameRoot(otherRoot,out _));pump(120);
-        check("不同根目录不串用显示名称与收藏",model.LibraryEntries.Count==1&&model.LibraryEntries[0].Name!="方块远行"&&!model.LibraryEntries[0].Favorite&&!model.LibraryCompact);
+        check("不同根目录使用默认列表且不串用名称与收藏",model.LibraryEntries.Count==1&&model.LibraryEntries[0].Name!="方块远行"&&!model.LibraryEntries[0].Favorite&&model.LibraryCompact);
         check("可切回原游戏目录",model.TryUseGameRoot(originalRoot,out _));pump(120);
         Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT",originalRoot);
-        check("切回根目录恢复对应游戏库偏好",model.LibraryCompact&&model.LibraryEntries.Single(e=>e.Instance.InstanceId==instance.InstanceId).Name=="方块远行");
+        check("切回根目录恢复对应游戏库偏好",!model.LibraryCompact&&model.LibraryEntries.Single(e=>e.Instance.InstanceId==instance.InstanceId).Name=="方块远行");
         model.DiagnosisText="另一游戏的启动错误";model.InspectionIssues.Add(new("另一游戏的体检结果","旧实例","旧建议"));
         model.SelectedInstance=model.Instances.First(i=>i.InstanceId!=instance.InstanceId);
         check("更换游戏清除上一实例的诊断信息",model.DiagnosisText.Length==0&&model.InspectionIssues.Count==0);

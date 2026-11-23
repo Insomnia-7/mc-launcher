@@ -19,7 +19,8 @@ internal sealed class StartupLogoWindow : Window
         WindowDecorations=WindowDecorations.None;WindowStartupLocation=WindowStartupLocation.CenterScreen;
         TransparencyLevelHint=[WindowTransparencyLevel.Transparent];
         Background=Brushes.Transparent;TransparencyBackgroundFallback=Brushes.Transparent;
-        _icon=new Bitmap(AssetLoader.Open(new Uri("avares://MCLauncher.Desktop/Assets/Brand/fangyu.png")));
+        using var image=AssetLoader.Open(new Uri("avares://MCLauncher.Desktop/Assets/Brand/fangyu-splash.png"));
+        _icon=new Bitmap(image);
         Mark=new StackPanel{Spacing=14,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         Mark.Children.Add(new Image{Source=_icon,Width=76,Height=76});Content=Mark;
         Closed+=(_,_)=>_icon.Dispose();

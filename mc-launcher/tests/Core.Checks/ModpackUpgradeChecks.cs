@@ -137,6 +137,32 @@ internal static class ModpackUpgradeChecks
                 await queue.RunAsync(committed.Id,cancel.Token);
                 Check("文件提交完成后的取消不会误报为未完成",queue.List().Single(t=>t.Id==committed.Id).State==DurableTaskState.Completed);
             }
+
+            var recoveryData = Path.Combine(root, "paused-import");
+            var imports = new PersistentTasks(recoveryData);
+            var import = imports.Add(new("test", "reimport", root, null, []));
+            const string recoveryFile = "retain-original.txt";
+            var replaced = Write(recoveryFile, "original");
+            string? backup = null;
+            imports.Execute = (_, _, ct) =>
+            {
+                using var staging = new ModpackImportStaging(root, id);
+                File.WriteAllText(Path.Combine(staging.GameDirectory, recoveryFile), "pending replacement");
+                staging.Apply(ct);
+                backup = Path.Combine(staging.Root, "backup", ".minecraft", recoveryFile);
+                File.Delete(replaced);
+                Directory.CreateDirectory(replaced);
+                imports.Pause(import.Id);
+                staging.Rollback();
+                ct.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            };
+            await imports.RunAsync(import.Id);
+            var restarted = new PersistentTasks(recoveryData);
+            var record = restarted.List().Single();
+            Check("暂停时回滚失败会持久化恢复保护", record.State == DurableTaskState.Paused && record.NeedsRecovery && !record.CanResume);
+            restarted.Cancel(import.Id);
+            Check("重启后取消清理仍保留原有文件备份", backup is not null && File.Exists(backup) && File.ReadAllText(backup) == "original");
         }
         finally { ExperienceFiles.DeleteTree(root, Path.GetTempPath()); }
     }

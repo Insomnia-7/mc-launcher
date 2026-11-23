@@ -216,9 +216,17 @@ internal static class Program
             Check("全部矢量图标可解码", IconCatalog.Items.Values.SelectMany(icon=>icon.Parts).All(part=>Geometry.Parse(part.Path) is not null));
             Check("版本类型图标可区分加载器与整合包", new InstanceIconConverter().Convert(new InstanceCard("fabric","fabric-loader-0.16.9-1.21","Fabric","Fabric","1.21",false),typeof(string),null,System.Globalization.CultureInfo.InvariantCulture).ToString()=="Tile.LoaderFabric" && new InstanceIconConverter().Convert(new InstanceCard("pack","1.21","Pack","Pack","1.21",true),typeof(string),null,System.Globalization.CultureInfo.InvariantCulture).ToString()=="Tile.LoaderModpack");
             Capture("home-light");
-            Click(Find<Button>("AccountEntry")); Check("账号入口可点击", model.IsAccountsOpen);
+            var accountEntry=Find<Button>("HeaderAccountButton");
+            var accountMenu=(MenuFlyout)accountEntry.Flyout!;
+            Click(accountEntry);
+            var manageAccount=accountMenu.Items.OfType<MenuItem>().Single(item=>item.Header is "管理账号");
+            var manageAccountCommand=manageAccount.Command;
+            Check("账号菜单可打开并连接管理命令",accountMenu.IsOpen&&manageAccountCommand==model.OpenAccountsCommand);
+            accountMenu.Hide();
+            manageAccountCommand!.Execute(null); Pump(120);
+            Check("管理账号入口打开账号面板",model.IsAccountsOpen);
             Capture("accounts"); model.CloseAccountsCommand.Execute(null); Pump(50);
-            Click(Find<Button>("SettingsEntry")); Check("设置入口打开外观选项", model.IsPreferencesOpen && Find<ListBox>("ThemeList").IsEffectivelyVisible);
+            Click(Find<Button>("SettingsEntry")); Check("设置入口打开外观选项", model.IsPreferencesOpen && Find<Border>("PreferencesSurface").IsEffectivelyVisible);
             var preferences=Find<Border>("PreferencesSurface");
             Click(Find<Button>("NetworkNav"));
             Check("网络使用独立页面", model.IsNetworkOpen && !model.IsAppearanceOpen && !model.IsPreferencesOpen && Find<AnimatedContentHost>("PageHost").Content is Launcher.Desktop.Views.NetworkView);
@@ -233,9 +241,8 @@ internal static class Program
             Check("网络快捷入口打开独立网络页", model.IsNetworkOpen && model.ShellPage=="network" && model.ProxyModeIndex==1);
             Click(Find<Button>("SettingsEntry"));
             Check("网络返回外观时仅显示一个设置面板", model.IsAppearanceOpen && !model.IsNetworkOpen && model.IsPreferencesOpen);
-            Check("主题列表提供深浅双主题且已写盘", model.ThemeChoices.Select(t => t.Id).SequenceEqual(new[]{"aurora","glacier"})
-                && File.ReadAllText(Path.Combine(data, "appearance.json")).Contains("glacier"));
-            Capture("appearance"); model.CloseAppearanceCommand.Execute(null); Pump(50); Capture("home-dark");
+            Check("固定浅色主题且已写盘",model.IsLightTheme&&File.ReadAllText(Path.Combine(data, "appearance.json")).Contains("glacier"));
+            Capture("appearance"); model.CloseAppearanceCommand.Execute(null); Pump(50);
             if(OperatingSystem.IsWindows())
             {
                 Check("一体化标题栏保留可缩放窗口", window.ExtendClientAreaToDecorationsHint && window.CanResize && Find<Button>("MaximizeButton").IsEffectivelyVisible);
@@ -247,7 +254,7 @@ internal static class Program
                 Check("标题栏最小化按钮可用", window.WindowState==WindowState.Minimized);
                 window.WindowState=WindowState.Normal; window.Activate(); Pump(60);
             }
-            Check("标题栏提供三态主题快切", Find<Button>("ThemeSwitchButton").Command == model.CycleThemeModeCommand);
+            Check("固定浅色时不显示主题快切",!window.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="ThemeSwitchButton"));
             Check("日间主题已保存", model.IsLightTheme && Launcher.Application.Settings.AppearanceStore.Read(data).ThemeId=="glacier");
             var primaryForeground=(ISolidColorBrush)Avalonia.Application.Current!.Resources["PrimaryTextBrush"]!;
             Check("日间主按钮使用白字", primaryForeground.Color==Colors.White);
@@ -258,7 +265,7 @@ internal static class Program
             Check("版本设置写入真实实例", InstanceSettings.Load(game,model.SelectedInstance!.InstanceId).MemoryMb == 3072);
             model.IsSettingsOpen = false;
             model.SelectedInstance = model.Instances[1]; Pump(50);
-            Check("版本选择更新首页", Find<TextBlock>("WorldVersion").Text == model.SelectedInstance.BaseVersion);
+            Check("版本选择更新实例详情",model.SelectedHomeEntry?.Instance.InstanceId==model.SelectedInstance.InstanceId);
             var before = model.SelectedInstance.InstanceId;
             Click(Find<Button>("LaunchButton")); PumpUntil(() => !model.IsBusy, 3000);
             Check("启动按钮走真实启动准备并交给进程适配器", launch.Starts == 1 && launch.Plan?.MainClass == "net.minecraft.client.main.Main");
@@ -298,43 +305,28 @@ internal static class Program
             model.OpenAppearanceCommand.Execute(null); model.CloseAppearanceCommand.Execute(null); model.OpenAccountsCommand.Execute(null); Pump(250);
             Check("快速切换弹窗后可继续操作", model.IsAccountsOpen && !model.IsAppearanceOpen);
             model.CloseAccountsCommand.Execute(null); Pump(250);
-            var feedback=Find<Button>("AccountEntry"); var point=feedback.TranslatePoint(new Point(feedback.Bounds.Width/2,feedback.Bounds.Height/2),window)!.Value;
-            window.MouseMove(point); window.MouseDown(point,MouseButton.Left); Pump(140);
-            // 按下只收回不位移（scale 0.98，83ms），松开用 167ms 弹回 1.0
-            Check("按下有收回反馈（scale 0.98）", feedback.IsPressed && Math.Abs(feedback.RenderTransform!.Value.M11-0.98)<0.01);
-            window.MouseUp(point,MouseButton.Left); Pump(350); model.CloseAccountsCommand.Execute(null); Pump(180);
-            Check("松开后恢复正常尺寸", feedback.RenderTransform!.Value.M11>=0.99);
+            var feedback=Find<Button>("HeaderAccountButton");
             var launchButton=Find<Button>("LaunchButton");
             var hoverShadow=launchButton.GetVisualDescendants().OfType<Border>().Single(b=>b.Name=="HoverShadow");
-            var ambientShadow=launchButton.GetVisualDescendants().OfType<Border>().Single(b=>b.Name=="AmbientShadow");
             window.MouseMove(new Point(0,0)); Pump(220);
             var launchPoint=launchButton.TranslatePoint(new Point(launchButton.Bounds.Width/2,launchButton.Bounds.Height/2),window)!.Value;
-            // 悬停阴影是 180ms 过渡，单次固定采样偶发落在动画首帧（opacity=0）；
-            // 这里在 120ms 窗口内寻找中间帧，语义不变但消除时序抖动。
             window.MouseMove(launchPoint);
-            var sawFadeIn = false;
-            for (var i = 0; i < 12 && !sawFadeIn; i++) { Pump(10); sawFadeIn = hoverShadow.Opacity > 0 && hoverShadow.Opacity < 1; }
-            Check("阴影随悬停渐入", sawFadeIn);
-            Pump(200); Capture("button-hover",false);
-            Check($"悬停结束后阴影稳定（opacity={hoverShadow.Opacity:F2}, over={launchButton.IsPointerOver}）", hoverShadow.Opacity>=0.99);
-            // FlClash/M3 式按压：按下瞬间在按钮模板的水波纹层里投一个扩散圆，并有 state layer 压暗。
-            // 夹具默认 motionMode=off（减少动效），波纹按设计不画；这里临时开启动画验证后恢复。
+            Pump(220); Capture("button-hover",false);
+            Check("主按钮悬停不显示多余阴影",launchButton.IsPointerOver&&!hoverShadow.IsVisible);
             var savedMotionMode = Launcher.Desktop.MotionPreferences.Mode;
             Launcher.Desktop.MotionPreferences.Mode = "smooth"; Pump(40);
             var launchesBeforePress=launch.Starts;
             window.MouseDown(launchPoint,MouseButton.Left); Pump(60);
             var rippleHost = launchButton.GetVisualDescendants().OfType<Canvas>().FirstOrDefault(c => c.Name == "RippleHost");
             var stateLayer = launchButton.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "StateLayer");
-            Check("按钮模板提供水波纹层与 state layer", rippleHost is not null && stateLayer is not null);
-            Check("按下时出现水波纹圆", rippleHost is not null && rippleHost.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Any());
-            Check("按下时叠加 state layer", stateLayer is { Opacity: > 0 });
+            Check("主按钮按下有颜色反馈且不播放水波纹",stateLayer is { Opacity: > 0 }&&rippleHost is { Children.Count: 0 });
             Pump(160);
-            Check("按压时阴影收紧且文字保持清晰", ambientShadow.Opacity<=0.2 && hoverShadow.Opacity<0.01 && launchButton.Opacity>0.95);
-            // 顺序上这里是 pressed 态：验证「收回」缩放已经生效（松开后由过渡回到 scale(1)）
+            Check("按压时文字保持清晰",launchButton.Opacity>0.95);
             Check("主操作按钮按压时同样收回", Math.Abs(launchButton.RenderTransform!.Value.M11 - 0.98) < 0.01);
             Launcher.Desktop.MotionPreferences.Mode = savedMotionMode; Pump(40);
             window.MouseMove(new Point(0,0)); window.MouseUp(new Point(0,0),MouseButton.Left); Pump(250);
-            Check("移出后松开不会误启动", launch.Starts==launchesBeforePress && hoverShadow.Opacity<0.01);
+            Check("移出后松开不会误启动",launch.Starts==launchesBeforePress);
+            Check("松开后恢复正常尺寸",launchButton.RenderTransform!.Value.M11>=0.99);
             Find<Button>("LibraryNav").Focus(NavigationMethod.Tab); feedback.Focus(NavigationMethod.Tab); Pump(80);
             Check("键盘导航显示焦点框", feedback.IsFocused && feedback.GetVisualDescendants().OfType<Border>().Single(b=>b.Name=="FocusRing").IsVisible);
             feedback.IsEnabled=false; Pump(30); Click(feedback);
@@ -342,18 +334,21 @@ internal static class Program
             feedback.IsEnabled=true;
             model.SelectedMotion=model.MotionChoices.Single(m=>m.Id=="off"); Check("关闭动画立即生效", !MotionPreferences.Enabled && window.Classes.Contains("reduced-motion"));
             window.Width=900; window.Height=640; Pump(60); Capture("home-compact");
-            var libraryScroll=Find<ScrollViewer>("LibraryScroll");
+            model.ShowHomeCommand.Execute(null); Pump(100);
+            var libraryScroll=Find<ScrollViewer>("HomeScroll");
             var verticalBar=libraryScroll.GetVisualDescendants().OfType<ScrollBar>().First(b=>b.Orientation==Avalonia.Layout.Orientation.Vertical && b.GetVisualAncestors().OfType<ScrollViewer>().First()==libraryScroll);
-            Check("首页滚动条完全隐藏", libraryScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden && !verticalBar.IsVisible);
+            Check("首页滚动条只在内容溢出时显示", libraryScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Auto && verticalBar.IsVisible==(libraryScroll.Extent.Height>libraryScroll.Viewport.Height));
             var scrollPoint=libraryScroll.TranslatePoint(new Point(60,60),window)!.Value;
             window.MouseMove(scrollPoint); window.MouseWheel(scrollPoint,new Vector(0,-3)); Pump(100);
-            Check("隐藏滚动条后仍可用滚轮滚动", libraryScroll.Offset.Y>0);
+            Check("首页可用滚轮滚动", libraryScroll.Offset.Y>0);
             libraryScroll.Offset=default; libraryScroll.Focus(NavigationMethod.Tab);
             window.KeyPress(Key.PageDown,RawInputModifiers.None,PhysicalKey.PageDown,null); window.KeyRelease(Key.PageDown,RawInputModifiers.None,PhysicalKey.PageDown,null); Pump(60);
             Check("首页保留键盘翻页", libraryScroll.Offset.Y>0);
-            Check("关闭动画也覆盖阴影", hoverShadow.Transitions?.Count==0);
+            window.KeyPress(Key.PageUp,RawInputModifiers.None,PhysicalKey.PageUp,null); window.KeyRelease(Key.PageUp,RawInputModifiers.None,PhysicalKey.PageUp,null); Pump(60);
+            Check("首页可用键盘翻回上方",libraryScroll.Offset.Y==0);
             libraryScroll.Offset=default; Capture("home-compact");
-            Check("最小窗口下启动入口仍在窗口内", Find<Button>("LaunchButton").TranslatePoint(new Point(0,0),window) is { X:>=0,Y:>=0 } p && p.X+Find<Button>("LaunchButton").Bounds.Width<=window.ClientSize.Width+1);
+            var homeLaunch=Find<Button>("HomeLaunchButton");
+            Check("最小窗口下启动入口仍在窗口内",homeLaunch.TranslatePoint(new Point(0,0),window) is { X:>=0,Y:>=0 } p && p.X+homeLaunch.Bounds.Width<=window.ClientSize.Width+1);
             VersionInstallChecks.Run(model, window, installFixture, Pump, Check, Capture, Click);
             var metadataChecks=VersionInstallChecks.CheckMetadataAsync(Check); PumpUntil(()=>metadataChecks.IsCompleted,3000); metadataChecks.GetAwaiter().GetResult();
             ResourceCenterChecks.Run(model,window,resourceFixture,Pump,Check,Capture,Click);
@@ -379,74 +374,37 @@ internal static class Program
             Check("取消删除后实例仍在且弹窗关闭", model.Instances.Count >= 3 && !model.IsConfirmOpen
                 && !window.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("danger-solid") && b.IsEffectivelyVisible));
             Check("普通确认按钮不带危险样式", window.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("primary")));
-            // 侧边栏收起/展开：宽度两种状态、文字淡出、状态记忆（大纲 6）
-            var sidebar = Find<Border>("SidebarPanel");
-            // 收起/展开各有独立按钮（收起态 72px 放不下"图标+按钮"一行，改上下两行），
-            // 这里始终点当前可见的那个。
-            ToggleButton VisibleSidebarToggle() => window.GetVisualDescendants().OfType<ToggleButton>()
-                .First(t => t.Name is "SidebarToggle" or "SidebarToggleCollapsed" && t.IsEffectivelyVisible);
-            var sidebarToggle = Find<ToggleButton>("SidebarToggle");
-            Check("侧边栏默认展开约 240px", !model.IsSidebarCollapsed && Math.Abs(sidebar.Width - 240) < 1);
-            var navText = Find<StackPanel>("SidebarNavText");
-            // 必须用真实点击驱动 ToggleButton：代码直接赋 IsChecked 绕过了 Toggle()/Command 调用序列，
-            // 测不出「TwoWay 绑定 + Command 双重翻转」这种 blocker（大纲 13.3-1/2）。
-            // 收放过程留两张中间帧：宽度是唯一被动画的量，内部布局应随宽度连续重排，不许跳档。
-            void CaptureNow(string name)
-            {
-                window.UpdateLayout();
-                using var shot = new RenderTargetBitmap(new PixelSize((int)window.ClientSize.Width,(int)window.ClientSize.Height), new Vector(96,96));
-                shot.Render(window); shot.Save(Path.Combine(root, name + ".png"));
-            }
-            Click(VisibleSidebarToggle());
-            CaptureNow("sidebar-collapse-mid");
-            Pump(70); CaptureNow("sidebar-collapse-late");
-            Pump(350);
+            window.Width=1180; window.Height=800; model.ShowInstancesCommand.Execute(null); Pump(150);
+            var sidebar=Find<Border>("SidebarPanel");
+            var libraryNav=Find<Button>("LibraryNav");
+            var labels=Find<Grid>("SidebarBrandExpanded");
+            Check("宽窗口展开侧栏并显示导航文字",!model.IsSidebarCollapsed&&sidebar.Width==216&&labels.IsEffectivelyVisible);
+            Click(Find<ToggleButton>("SidebarToggle")); Pump(250);
+            var compactToggle=Find<ToggleButton>("SidebarToggleCollapsed");
+            Check("收起侧栏保留导航、标题图标和展开按钮",model.IsSidebarCollapsed&&sidebar.Width==64&&
+                !labels.IsEffectivelyVisible&&libraryNav.IsEffectivelyVisible&&Find<Image>("TitleAppIcon").IsEffectivelyVisible&&compactToggle.IsEffectivelyVisible);
+            Check("收起侧栏后显示导航提示并保存偏好",ToolTip.GetServiceEnabled(libraryNav)&&Launcher.Application.Settings.AppearanceStore.Read(data).SidebarCollapsed);
             Capture("home-collapsed");
-            Check("真实点击后收起：宽度约 72px 且文字淡出", model.IsSidebarCollapsed && Math.Abs(sidebar.Width - 72) < 1 && navText.Opacity < 0.05);
-            Check("收起后品牌图标仍显示", Find<Image>("SidebarAppIconCollapsed").IsEffectivelyVisible);
-            Check("收起态折叠按钮恢复原触发范围（42×32）",
-                Math.Abs(Find<ToggleButton>("SidebarToggleCollapsed").Bounds.Width - 42) < 1
-                && Math.Abs(Find<ToggleButton>("SidebarToggleCollapsed").Bounds.Height - 32) < 1);
-            Check("收起态折叠按钮不与品牌图标重叠",
-                Find<ToggleButton>("SidebarToggleCollapsed").TranslatePoint(new Point(0, 0), sidebar) is { } togglePos
-                && Find<Image>("SidebarAppIconCollapsed").TranslatePoint(new Point(0, 0), sidebar) is { } iconPos
-                && togglePos.Y >= iconPos.Y + Find<Image>("SidebarAppIconCollapsed").Bounds.Height - 1);
-            var libraryNav = Find<Button>("LibraryNav");
-            var navCenter = libraryNav.TranslatePoint(new Point(libraryNav.Bounds.Width / 2, libraryNav.Bounds.Height / 2), window)!.Value;
-            Check("收起后导航图标仍可点击", navCenter.X > 0 && navCenter.X < sidebar.Bounds.Width + 40);
-            Click(VisibleSidebarToggle()); Pump(350);
-            Check("真实点击再次展开恢复宽度且文字可见", !model.IsSidebarCollapsed && Math.Abs(sidebar.Width - 240) < 1 && navText.Opacity > 0.9);
-            Check("真实点击状态写入外观设置并被读回", !Launcher.Application.Settings.AppearanceStore.Read(data).SidebarCollapsed);
-            Check("展开态抑制重复导航提示", ToolTip.GetTip(Find<Button>("LibraryNav")) as string == "游戏实例" && !ToolTip.GetServiceEnabled(Find<Button>("LibraryNav")));
+            Click(compactToggle); Pump(250);
+            Check("真实点击再次展开恢复标题和导航",!model.IsSidebarCollapsed&&sidebar.Width==216&&labels.IsEffectivelyVisible&&
+                !Launcher.Application.Settings.AppearanceStore.Read(data).SidebarCollapsed&&!ToolTip.GetServiceEnabled(libraryNav));
+            window.Width=900; Pump(100);
+            Check("最小窗口自动使用紧凑侧栏但不改变偏好",sidebar.Width==64&&!model.IsSidebarCollapsed&&libraryNav.IsEffectivelyVisible);
+            window.Width=1180; Pump(100);
+            Check("恢复宽窗口时还原已保存的侧栏偏好",sidebar.Width==216&&labels.IsEffectivelyVisible);
 
-            // 侧边栏四态（大纲 B-1）：窄窗口降为 Minimal，汉堡键开 Overlay 浮层
-            var hamburger = Find<Button>("SidebarHamburger");
-            window.Width=860; window.Height=760; Pump(220);
-            Check("窄窗口自动收起为 Minimal 态", !sidebar.IsEffectivelyVisible && hamburger.IsEffectivelyVisible);
-            Capture("home-minimal");
-            Click(hamburger); Pump(280);
-            Check("汉堡键展开 Overlay 浮层侧栏", sidebar.IsEffectivelyVisible && Math.Abs(sidebar.Width-240)<1 && Find<Border>("SidebarScrim").IsEffectivelyVisible);
-            Capture("home-overlay");
-            var scrimPoint=new Point(window.ClientSize.Width-80,window.ClientSize.Height-80);
-            window.MouseMove(scrimPoint); window.MouseDown(scrimPoint,MouseButton.Left); Pump(40); window.MouseUp(scrimPoint,MouseButton.Left); Pump(220);
-            Check("点遮罩收起 Overlay 浮层", !sidebar.IsEffectivelyVisible && !Find<Border>("SidebarScrim").IsEffectivelyVisible);
-            window.Width=1180; window.Height=800; Pump(260);
-            Check("恢复宽窗口回到 Expanded 态", sidebar.IsEffectivelyVisible && Math.Abs(sidebar.Width-240)<1);
-            // 共享蓝色指示条：随 ShellPage 平滑移动（大纲 7）
-            var indicator = Find<Border>("NavIndicator");
-            Check("首次进入游戏库指示条落位显示", indicator.IsVisible);
-            var list = Find<StackPanel>("NavList");
-            double IndicatorY() => (indicator.RenderTransform as TranslateTransform)?.Y ?? double.NaN;
-            var beforeY = IndicatorY();
-            Check("指示条使用强调色", indicator.Background is ISolidColorBrush b && b.Color == ((ISolidColorBrush)Avalonia.Application.Current!.Resources["NavAccentBrush"]!).Color);
-            Check("指示条对准游戏库", Math.Abs(beforeY - Find<Button>("LibraryNav").TranslatePoint(new Point(0, 0), list)!.Value.Y - (Find<Button>("LibraryNav").Bounds.Height - indicator.Height) / 2) < 1);
-            Find<Button>("MultiplayerNav").Command?.Execute(null); Pump(450);
-            Check("切换到联机页指示条平滑移动到新位置",
-                model.IsMultiplayerPage && indicator.IsVisible
-                && Math.Abs(IndicatorY() - Find<Button>("MultiplayerNav").TranslatePoint(new Point(0, 0), list)!.Value.Y - (Find<Button>("MultiplayerNav").Bounds.Height - indicator.Height) / 2) < 1
-                && IndicatorY() != beforeY);
-            model.ShowInstancesCommand.Execute(null); Pump(450);
-            Check("返回游戏库指示条回到原位", Math.Abs(IndicatorY() - beforeY) < 1);
+            var indicator=Find<Border>("NavIndicator");
+            var list=Find<DockPanel>("NavList");
+            bool PointsTo(Button button)
+            {
+                var y=button.TranslatePoint(new Point(0,(button.Bounds.Height-indicator.Height)/2),list)?.Y;
+                return indicator.IsVisible&&y is double expected&&indicator.RenderTransform is TranslateTransform offset&&Math.Abs(offset.Y-expected)<1;
+            }
+            Check("唯一导航指示条对准游戏实例",window.GetVisualDescendants().Count(c=>c.Name=="NavIndicator")==1&&PointsTo(libraryNav));
+            var multiplayerNav=Find<Button>("MultiplayerNav"); Click(multiplayerNav); Pump(300);
+            Check("导航指示条移动到联机入口",model.IsMultiplayerPage&&PointsTo(multiplayerNav));
+            model.ShowInstancesCommand.Execute(null); Pump(300);
+            Check("返回游戏实例后恢复指示条位置",PointsTo(libraryNav));
             Check("无数据绑定错误", log.Errors.Count==0);
             using(var portableServices=LauncherServices.Create(s=>s.RemoveAll<ISecretProtector>()))
             {

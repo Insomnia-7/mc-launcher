@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Operations;
 using Launcher.Domain.Install;
@@ -9,7 +10,10 @@ internal static class ForgePauseChecks
     private const string Game = "1.21.1";
     private const string Forge = "52.1.21";
     private const string Id = Game + "-forge-" + Forge;
-    private static string VersionJson(string root) => Path.Combine(root, "versions", Id, Id + ".json");
+    private const string NeoForge = "21.1.22";
+    private const string NeoId = "neoforge-" + NeoForge;
+    private static string VersionId(string root) => Path.GetFileName(root).StartsWith("neo-", StringComparison.Ordinal) ? NeoId : Id;
+    private static string VersionJson(string root) => Path.Combine(root, "versions", VersionId(root), VersionId(root) + ".json");
     private static string Patch(string root) => Path.Combine(root, "patched-client.fixture");
     private static string Mode(string root) => Path.Combine(root, "installer-mode.fixture");
     private static string Ready(string root) => Path.Combine(root, "installer-ready.fixture");
@@ -20,11 +24,12 @@ internal static class ForgePauseChecks
     public static int RunInstaller(string root)
     {
         var mode = File.ReadAllText(Mode(root));
-        if (mode is "partial" or "complete")
+        if (mode is "partial" or "complete" or "nonzero")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(root))!);
-            File.WriteAllText(VersionJson(root), "{\"id\":\"" + Id + "\"}");
+            File.WriteAllText(VersionJson(root), "{\"id\":\"" + VersionId(root) + "\"}");
         }
+        if (mode == "nonzero") return 1;
         if (mode == "complete")
         {
             File.WriteAllText(Patch(root), "patch complete");
@@ -92,6 +97,49 @@ internal static class ForgePauseChecks
             catch (OperationCanceledException) { }
             check("已完成的有效 JSON 和补丁保留", manifest.SequenceEqual(File.ReadAllBytes(VersionJson(normal))) &&
                 File.ReadAllText(Patch(normal)) == "patch complete", null);
+
+            foreach (var isNeo in new[] { false, true })
+            {
+                var prefix = isNeo ? "neo-" : "forge-";
+                var forge = new ForgeInstallerRunner(fixture, fixture, TimeSpan.FromSeconds(4));
+                var neo = new NeoForgeInstallerRunner(fixture, fixture, TimeSpan.FromSeconds(4));
+                Task<string> Install(string game, CancellationToken ct = default) =>
+                    isNeo ? neo.InstallAsync(Game, NeoForge, game, ct: ct) : forge.InstallAsync(Game, Forge, game, ct: ct);
+                foreach (var mode in new[] { "early", "partial", "nonzero" })
+                {
+                    var game = Path.Combine(root, prefix + mode);
+                    Directory.CreateDirectory(game);
+                    File.WriteAllText(Mode(game), mode);
+                    var cache = Path.Combine(game, ".cache", isNeo ? "neoforge-official" : "forge-official");
+                    Directory.CreateDirectory(cache);
+                    var jarName = isNeo ? $"neoforge-{NeoForge}-installer.jar" : $"forge-{Game}-{Forge}-installer.jar";
+                    File.WriteAllText(Path.Combine(cache, jarName), "damaged fixture");
+                    using var stop = new CancellationTokenSource();
+                    var execution = Install(game, stop.Token);
+                    if (mode == "early")
+                    {
+                        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                        while (!File.Exists(Ready(game)) && !execution.IsCompleted)
+                            await Task.Delay(20, deadline.Token);
+                        stop.Cancel();
+                    }
+
+                    Exception? failure = null;
+                    try { await execution; }
+                    catch (Exception ex) when (ex is OperationCanceledException or TimeoutException or InvalidOperationException)
+                    { failure = ex; }
+                    check(prefix + mode + " 保留正确失败语义，且不登记半成品",
+                        !File.Exists(VersionJson(game)) && (mode switch
+                        {
+                            "early" => failure is OperationCanceledException,
+                            "partial" => failure is TimeoutException,
+                            _ => failure is InvalidOperationException
+                        }), failure?.Message);
+                    File.WriteAllText(Mode(game), "complete");
+                    check(prefix + mode + " 重试执行安装并恢复完整产物", await Install(game) == VersionId(game) &&
+                        File.Exists(VersionJson(game)) && File.Exists(Patch(game)), null);
+                }
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -113,7 +161,18 @@ internal static class ForgePauseChecks
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             }
             foreach (var entry in entries)
-                File.WriteAllText(Path.Combine(rootDirectory, entry.RelativePath), "fixture");
+            {
+                if (entry.RelativePath.EndsWith("-installer.jar", StringComparison.Ordinal))
+                {
+                    using var archive = ZipFile.Open(Path.Combine(rootDirectory, entry.RelativePath), ZipArchiveMode.Create);
+                    using (var manifest = new StreamWriter(archive.CreateEntry("META-INF/MANIFEST.MF").Open()))
+                        manifest.WriteLine("Manifest-Version: 1.0");
+                    using var profile = new StreamWriter(archive.CreateEntry("install_profile.json").Open());
+                    profile.Write("{\"version\":\"" + VersionId(game) + "\"}");
+                }
+                else
+                    File.WriteAllText(Path.Combine(rootDirectory, entry.RelativePath), "fixture");
+            }
             return new(entries.Count, entries.Count, 0, 0, TimeSpan.Zero);
         }
     }

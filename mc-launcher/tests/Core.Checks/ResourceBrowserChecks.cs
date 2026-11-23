@@ -54,7 +54,7 @@ internal static class ResourceBrowserChecks
         handler.CategoryResponse = true;
         var tags = await mr.GetCategoriesAsync(DownloadCategory.Mod);
         check("MR 分类依资源类型区分", tags.Count == 1 && tags[0].Id == "adventure", null);
-        check("MR 中文分类保留原始检索标识",tags[0].Name=="冒险探索"&&tags[0].ToString()=="类型 · 冒险探索",null);
+        check("MR 中文分类直接显示名称并保留检索标识",tags[0].Name=="冒险探索"&&tags[0].ToString()=="冒险探索"&&tags[0].Group=="类型",null);
         tags = await mr.GetCategoriesAsync(DownloadCategory.Shader);
         check("MR 光影分类来自光影标签", tags.Single().Id == "realistic", null);
         tags = await cf.GetCategoriesAsync(DownloadCategory.Mod);

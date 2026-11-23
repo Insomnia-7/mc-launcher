@@ -1,10 +1,21 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:icons="using:Launcher.Desktop.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.MultiplayerView" xmlns:vm="using:Launcher.App.ViewModels" xmlns:conv="using:Avalonia.Data.Converters" xmlns:versions="using:Launcher.Domain.Versions" xmlns:net="using:Launcher.Application.Multiplayer" xmlns:accounts="using:Launcher.Application.Accounts" xmlns:experience="using:Launcher.Application.Experience" xmlns:instances="using:Launcher.Application.Instances">
   <Grid RowDefinitions="Auto,*" RowSpacing="24">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="6" IsVisible="{Binding IsMultiplayerEnabled}">
       <TextBlock Text="联机" FontSize="28" FontWeight="SemiBold" />
       <TextBlock Text="连接局域网世界，或使用邀请加入朋友的房间。" Classes="muted" />
+      <Button Content="关闭联机功能" Command="{Binding DisableMultiplayerCommand}" Classes="quiet" />
     </StackPanel>
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Border Grid.RowSpan="2" Classes="card" Padding="24" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsMultiplayerEnabled}">
+      <StackPanel Spacing="12">
+        <TextBlock Text="联机大厅" FontSize="24" FontWeight="SemiBold" />
+        <TextBlock Text="联机功能尚未经过严谨测试，暂不建议使用。" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="保持关闭" Command="{Binding ShowHomeCommand}" />
+          <Button Content="启用联机" Command="{Binding EnableMultiplayerCommand}" Classes="primary" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <ScrollViewer Grid.Row="1" IsVisible="{Binding IsMultiplayerEnabled}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <Grid ColumnDefinitions="*,320" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="20" x:Name="MultiplayerBody">
         <StackPanel Spacing="20">
           <StackPanel Orientation="Horizontal" Spacing="8">

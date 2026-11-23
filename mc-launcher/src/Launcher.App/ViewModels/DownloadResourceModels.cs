@@ -25,7 +25,7 @@ public sealed partial class DownloadItem(string source,DownloadCategory category
     public string DisplayTitle=>ResourceChinese.Lookup(Slug,Title).Name??Title;
     public bool HasOriginalTitle=>DisplayTitle!=Title;
     public string DescriptionText=>TranslatedDescription??ResourceChinese.Lookup(Slug,Title).Summary??Description;
-    public string TranslationHint=>TranslatedDescription is not null ? "中文简介 · MCIM 自动翻译"
+    public string TranslationHint=>TranslatedDescription is not null ? "中文简介 · 在线翻译"
         : ResourceChinese.Lookup(Slug,Title).Summary is not null ? "中文简介 · 内置说明"
         : ResourceChinese.HasChinese(Description) ? "中文简介" : "暂无中文简介 · 显示原文";
     public bool ShowsLoaders=>Category.UsesLoader();

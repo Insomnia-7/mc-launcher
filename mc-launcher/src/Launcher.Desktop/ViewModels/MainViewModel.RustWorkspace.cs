@@ -16,7 +16,10 @@ public sealed partial class RustCatalogEntry(HorizonProject project,HorizonRelea
     public HorizonProject Project { get; } = project;
     public HorizonRelease Release { get; } = release;
     public string Title => name + " · " + Release.Version;
-    public string Summary { get; } = summary;
+    public string Summary => TranslatedSummary ?? summary;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Summary))]
+    private string? _translatedSummary;
     public string Meta => "MC " + Release.Game + " · API " + Release.Api;
     public string DownloadsText => Project.Downloads is >= 0 and var count
         ? $"第 {rank} 名 · {ResourceChinese.Count(count)} 次下载" : "暂无下载统计";
@@ -286,16 +289,29 @@ public sealed partial class MainViewModel
             projects.Length==0?"Horizon 官方索引在此分类暂无项目。":
             entries.Count==0?"没有匹配的项目，请调整搜索词。":"没有兼容当前构建的结果，可取消「仅兼容」查看原因。";
         NotifyRustResourceLists();
-        _=LoadRustIconsAsync(RustResources.Select(entry=>(entry.Project.Icon,(Action<byte[]?>)(bytes=>entry.IconBytes=bytes))));
+        _=LoadRustIconsAsync(RustResources.Select(entry=>(entry.Project.Icon,(Action<byte[]?>)(bytes=>entry.IconBytes=bytes))),RustResources.ToArray());
     }
 
-    private async Task LoadRustIconsAsync(IEnumerable<(string? Url,Action<byte[]?> SetIcon)> entries)
+    private async Task LoadRustIconsAsync(IEnumerable<(string? Url,Action<byte[]?> SetIcon)> entries,RustCatalogEntry[]? catalog=null)
     {
         _rustIcons?.Cancel();
         using var cancellation=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         _rustIcons=cancellation;
         try
         {
+            async Task Translate()
+            {
+                if(catalog is null) return;
+                var pending=catalog.Where(entry=>!ResourceChinese.HasChinese(entry.Summary)).ToArray();
+                try
+                {
+                    var translated=await _resourcePresentation.GetLiveTranslationsAsync(pending.Select(entry=>entry.Project.Summary).ToArray(),cancellation.Token);
+                    if(cancellation.IsCancellationRequested)return;
+                    foreach(var entry in pending)
+                        if(translated.TryGetValue(entry.Project.Summary,out var summary))entry.TranslatedSummary=summary;
+                }
+                catch(Exception ex) when(ex is HttpRequestException or IOException or JsonException or InvalidOperationException or OperationCanceledException){}
+            }
             await Task.WhenAll(entries.Select(async entry =>
             {
                 if(!Uri.TryCreate(entry.Url,UriKind.Absolute,out var icon)||icon.Scheme!=Uri.UriSchemeHttps||
@@ -306,7 +322,7 @@ public sealed partial class MainViewModel
                     if(!cancellation.IsCancellationRequested)entry.SetIcon(bytes);
                 }
                 catch(Exception ex) when(ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException){}
-            }));
+            }).Append(Translate()));
         }
         finally
         {

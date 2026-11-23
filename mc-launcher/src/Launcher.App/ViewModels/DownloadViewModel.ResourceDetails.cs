@@ -74,7 +74,9 @@ public sealed partial class DownloadViewModel
                 if(items.Length==0) return;
                 try
                 {
-                    var translations=await _presentation.GetTranslationsAsync(items[0].Source,items.Select(i=>i.Id).ToArray(),cts.Token);
+                    using var mirror=CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    mirror.CancelAfter(TimeSpan.FromSeconds(5));
+                    var translations=await _presentation.GetTranslationsAsync(items[0].Source,items.Select(i=>i.Id).ToArray(),mirror.Token);
                     foreach(var translated in translations)
                     {
                         if(cts.IsCancellationRequested||generation!=_browserGeneration) return;
@@ -82,6 +84,16 @@ public sealed partial class DownloadViewModel
                         // Do not apply stale translations to changed upstream descriptions.
                         if(item is not null && item.Description==translated.Original) item.TranslatedDescription=translated.Translated;
                     }
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { }
+                if(cts.IsCancellationRequested||generation!=_browserGeneration) return;
+                try
+                {
+                    var pending=items.Where(item=>!ResourceChinese.HasChinese(item.DescriptionText)).ToArray();
+                    var live=await _presentation.GetLiveTranslationsAsync(pending.Select(item=>item.Description).ToArray(),cts.Token);
+                    if(cts.IsCancellationRequested||generation!=_browserGeneration) return;
+                    foreach(var item in pending)
+                        if(live.TryGetValue(item.Description,out var summary)) item.TranslatedDescription=summary;
                 }
                 catch(Exception ex) when(ex is not OutOfMemoryException) { }
             }

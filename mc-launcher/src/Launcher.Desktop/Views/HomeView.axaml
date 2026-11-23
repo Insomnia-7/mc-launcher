@@ -11,14 +11,11 @@
     <Style Selector="UserControl.compact TextBlock#HomeHeroTitle"><Setter Property="FontSize" Value="28"/></Style>
     <Style Selector="UserControl.compact Border.instance-badge"><Setter Property="IsVisible" Value="False"/></Style>
   </UserControl.Styles>
-  <ScrollViewer x:Name="HomeScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer x:Name="HomeScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                Focusable="True" KeyDown="ScrollWithKeyboard">
     <Grid x:Name="HomeLayout" RowDefinitions="Auto,Auto,Auto" RowSpacing="18" Margin="18,12,22,28" MaxWidth="1440" HorizontalAlignment="Stretch">
-      <Border x:Name="HomeHeroBanner" Height="136" CornerRadius="16" ClipToBounds="True" BorderBrush="#505B53BA" BorderThickness="1" BoxShadow="0 3 12 0 #186059B5">
-        <Grid>
-          <Image x:Name="HomeBannerImage" Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png" Stretch="UniformToFill"/>
-          <Border><Border.Background><LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%"><GradientStop Color="#A026225F" Offset="0"/><GradientStop Color="#502C276C" Offset="0.50"/><GradientStop Color="#002C276C" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-          <StackPanel Margin="32,0" VerticalAlignment="Center" Spacing="12"><TextBlock x:Name="HomeHeroTitle" Text="专注于更好的 MC 联机体验" Foreground="White" FontSize="34" FontWeight="Bold" TextTrimming="CharacterEllipsis"/><TextBlock Text="更 稳 定  ·  更 便 捷  ·  更 流 畅" Foreground="#F0F0F4FF" FontSize="15" FontWeight="SemiBold" LetterSpacing="2"/></StackPanel>
-        </Grid>
+      <Border x:Name="HomeHeroBanner" Height="136" Background="Transparent">
+        <StackPanel Margin="32,0" VerticalAlignment="Center" Spacing="12"><TextBlock x:Name="HomeHeroTitle" Text="专注于更好的 MC 联机体验" Foreground="White" FontSize="34" FontWeight="Bold" TextTrimming="CharacterEllipsis"/><TextBlock Text="更 稳 定  ·  更 便 捷  ·  更 流 畅" Foreground="#F0F0F4FF" FontSize="15" FontWeight="SemiBold" LetterSpacing="2"/></StackPanel>
       </Border>
       <Grid x:Name="HomeTopRow" Grid.Row="1" ColumnDefinitions="1.65*,1*" ColumnSpacing="18" MinHeight="204">
         <Border x:Name="HomeQuickLaunchCard" Classes="card home-card">

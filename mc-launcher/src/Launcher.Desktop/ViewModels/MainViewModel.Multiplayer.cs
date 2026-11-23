@@ -8,6 +8,7 @@ namespace Launcher.App.ViewModels;
 public sealed partial class MainViewModel
 {
     [ObservableProperty] private bool _isMultiplayerOpen;
+    [ObservableProperty] private bool _isMultiplayerEnabled;
     public MultiplayerViewModel Multiplayer {get;private set;}=null!;
     public bool IsMultiplayerPage=>ShellPage=="multiplayer";
     public void InitializeMultiplayer(ILanWorldDiscovery discovery,IGameServerStatusClient status,IRoomNetwork network)
@@ -30,6 +31,11 @@ public sealed partial class MainViewModel
         await LaunchIntoServerAsync(address);
     }
     [RelayCommand] private void OpenMultiplayer(){BeforeMainNavigation?.Invoke();IsMultiplayerOpen=true;}
+    [RelayCommand] private void EnableMultiplayer() => IsMultiplayerEnabled = true;
+    [RelayCommand] private void DisableMultiplayer()
+    {
+        if (!Multiplayer.HasSession && !Multiplayer.IsBusy) IsMultiplayerEnabled = false;
+    }
     partial void OnIsMultiplayerOpenChanged(bool value)=>NotifyWorkspaceNavigation();
     public void ConfirmMultiplayerClose(Action close)=>AskConfirm("断开联机并退出？","退出方隅会结束当前房间连接。","朋友将无法继续通过此房间连接你的世界。","断开并退出",()=>{Multiplayer.DisconnectCommand.Execute(null);close();});
 }

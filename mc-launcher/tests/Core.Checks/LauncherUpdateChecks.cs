@@ -48,8 +48,48 @@ internal static class LauncherUpdateChecks
             Sign(); var valid = (await client.CheckAsync("0.6.0", feed)).Manifest!;
             using var canceled = new CancellationTokenSource(); canceled.Cancel();
             Check("取消下载保留当前启动器", await Reject(() => client.StageAsync(valid, feed, target, data, ct: canceled.Token)) && File.ReadAllText(current) == "old launcher again");
+            using var feedHandler = new StallingFeed(feed);
+            using var remoteHttp = new HttpClient(feedHandler) { Timeout = TimeSpan.FromMilliseconds(250) };
+            var remoteClient = new UpdateClient(remoteHttp, verifier);
+            const string remote = "https://update.invalid/update.json";
+            foreach (var stalledFile in new[] { "update.json", "update.json.sig" })
+            {
+                feedHandler.StalledFile = stalledFile;
+                var timedOut = await remoteClient.CheckAsync("0.6.0", remote).WaitAsync(TimeSpan.FromSeconds(5));
+                Check(stalledFile + " 正文停滞有超时并可重试", timedOut.Failed && timedOut.Reason?.Contains("超时") == true);
+            }
+            var remoteData = Path.Combine(root, "remote");
+            feedHandler.StalledFile = "Fangyu.exe";
+            Check("更新包正文超时清理半成品并保留当前启动器",
+                await Reject(() => remoteClient.StageAsync(valid, remote, target, remoteData).WaitAsync(TimeSpan.FromSeconds(5))) &&
+                !Directory.EnumerateFiles(remoteData, "*.part", SearchOption.AllDirectories).Any() && File.ReadAllText(current) == "old launcher again");
+            feedHandler.StalledFile = null;
+            Check("更新源恢复后重新检查与下载成功",
+                (await remoteClient.CheckAsync("0.6.0", remote)).HasUpdate &&
+                (await remoteClient.StageAsync(valid, remote, target, remoteData)).DownloadedFiles == 1);
             Check("未完整的更新器命令不会执行", await LauncherUpdateRunner.RunAsync(["--staging", feed, "--target"]) != 0);
         }
         finally { ExperienceFiles.DeleteTree(root, Path.GetTempPath()); }
+    }
+
+    private sealed class StallingFeed(string directory) : HttpMessageHandler
+    {
+        public string? StalledFile { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var name = Path.GetFileName(request.RequestUri!.AbsolutePath);
+            Stream body = name == StalledFile ? new StalledBody() : File.OpenRead(Path.Combine(directory, name));
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(body) });
+        }
+    }
+
+    private sealed class StalledBody : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
     }
 }

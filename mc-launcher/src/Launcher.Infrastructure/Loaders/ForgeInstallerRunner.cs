@@ -16,12 +16,9 @@ public sealed class ForgeInstallerRunner(
     IDownloader downloader,
     IJavaLocator javaLocator,
     TimeSpan? installTimeout = null,
-    IUrlRewriter? urlRewriter = null) : IForgeInstaller
+    IDownloader? installerDownloader = null) : IForgeInstaller
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(8);
-
-    /// <summary>installer jar 的下载源；不传就是官方源。</summary>
-    private readonly IUrlRewriter _rewriter = urlRewriter ?? OfficialUrlRewriter.Instance;
 
     public async Task<string> InstallAsync(
         string minecraftVersion,
@@ -42,23 +39,14 @@ public sealed class ForgeInstallerRunner(
         Directory.CreateDirectory(gameRoot);
 
         // ① installer jar
-        var cacheDirectory = Path.Combine(gameRoot, ".cache", "forge");
+        var cacheDirectory = Path.Combine(gameRoot, ".cache", "forge-official");
         Directory.CreateDirectory(cacheDirectory);
         var jarName = $"forge-{minecraftVersion}-{forgeVersion}-installer.jar";
         var jarPath = Path.Combine(cacheDirectory, jarName);
 
-        if (!File.Exists(jarPath))
-        {
-            var url = $"https://maven.minecraftforge.net/net/minecraftforge/forge/{minecraftVersion}-{forgeVersion}/{jarName}";
-            url = _rewriter.Rewrite(url);
-            progress?.Report(ModpackImportProgress.Of($"下载 Forge installer {forgeVersion}", 0, url));
-            await downloader
-                .DownloadAsync([new DownloadEntry(url, jarName, 0, null, DownloadKind.Library)], cacheDirectory, null, ct)
-                .ConfigureAwait(false);
-        }
-
-        if (!File.Exists(jarPath))
-            throw new InvalidOperationException($"Forge installer 下载失败：{jarPath}");
+        var url = $"https://maven.minecraftforge.net/net/minecraftforge/forge/{minecraftVersion}-{forgeVersion}/{jarName}";
+        await InstallerArtifacts.EnsureJarAsync(installerDownloader ?? downloader, url, jarName,
+            cacheDirectory, $"Forge {forgeVersion}", progress, ct).ConfigureAwait(false);
 
         // ② 找 Java：1.20.1 的 Forge 需要 17+，取满足条件的最低版本省内存
         var javas = await javaLocator.DiscoverAsync(ct).ConfigureAwait(false);
@@ -100,11 +88,11 @@ public sealed class ForgeInstallerRunner(
         using var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data is { Length: > 0 } line) output.AppendLine(line);
+            if (e.Data is { Length: > 0 } line) lock (output) output.AppendLine(line);
         };
         process.ErrorDataReceived += (_, e) =>
         {
-            if (e.Data is { Length: > 0 } line) output.AppendLine(line);
+            if (e.Data is { Length: > 0 } line) lock (output) output.AppendLine(line);
         };
 
         if (!process.Start())
@@ -123,23 +111,20 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryKill(process);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             throw new TimeoutException($"Forge installer 超过 {(installTimeout ?? DefaultTimeout).TotalMinutes:F0} 分钟未结束，已终止");
         }
 
         catch (OperationCanceledException)
         {
             TryKill(process);
-            // Forge may write the JSON before patching, or finish just as cancellation arrives.
-            if (process.HasExited && process.ExitCode != 0)
-            {
-                try { File.Delete(versionJson); }
-                catch (DirectoryNotFoundException) { }
-            }
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             throw;
         }
 
         if (process.ExitCode != 0 || !File.Exists(versionJson))
         {
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             var tail = Tail(output.ToString(), 20);
             throw new InvalidOperationException(
                 $"Forge installer 失败（exit {process.ExitCode}）" + Environment.NewLine + tail);

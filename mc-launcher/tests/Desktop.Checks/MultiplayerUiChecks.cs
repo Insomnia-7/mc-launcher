@@ -37,6 +37,9 @@ internal static class MultiplayerUiChecks
         var vm=model.Multiplayer;string copied="";vm.CopyText=text=>{copied=text;return Task.CompletedTask;};
         check("首页不扫描局域网、不下载或启动联机组件",fixture.Scans==0&&fixture.Starts==0&&fixture.Queries==0&&!fixture.IsInstalled);
         model.OpenMultiplayerCommand.Execute(null);pump(100);
+        check("未授权时不展示扫描入口",model.IsMultiplayerPage&&!model.IsMultiplayerEnabled&&
+            !window.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="ScanLanButton"&&b.IsEffectivelyVisible)&&fixture.Scans==0);
+        model.EnableMultiplayerCommand.Execute(null);pump(100);
         check("联机导航独立成页且无弹窗",model.IsMultiplayerPage&&!model.HasOverlay&&Find<Button>("ScanLanButton").IsEffectivelyVisible);
         Wait(vm.ScanCommand.ExecuteAsync(null));
         check("扫描展示本机和其他世界",vm.Worlds.Count==2&&vm.HasWorlds);

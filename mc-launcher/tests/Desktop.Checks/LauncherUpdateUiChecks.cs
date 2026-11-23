@@ -40,7 +40,7 @@ internal static class LauncherUpdateUiChecks
         {
             window.DataContext = model; pump(150); model.OpenLauncherUpdatesCommand.Execute(null); pump(100);
             check("设置提供关于与更新且不混入网络内容", model.ShowsLauncherUpdates && !model.IsNetworkSettings && !model.ShowsStorage);
-            check("更新显示包含预览标识的当前版本", model.LauncherCurrentVersion.Contains("preview") && Find<Button>("CheckLauncherUpdateButton").Command == model.CheckUpdateCommand);
+            check("更新显示当前构建版本",model.LauncherCurrentVersion==BuildInfo.Version&&Find<Button>("CheckLauncherUpdateButton").Command==model.CheckUpdateCommand);
             Wait(model.CheckUpdateCommand.ExecuteAsync(null));
             check("默认更新地址指向签名清单", fixture.Location == MainViewModel.LauncherUpdateFeed && !model.HasUpdate && model.UpdateText.Contains("已是最新"));
             var manifest = new UpdateManifest("0.7.0-preview.2", [new("Fangyu.exe", "https://fixture/Fangyu.exe", new string('a',64), 20000000)], "改进动画\n修复下载问题", Entry: "Fangyu.exe");

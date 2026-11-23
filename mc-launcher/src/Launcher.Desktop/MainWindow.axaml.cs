@@ -102,7 +102,15 @@ public sealed partial class MainWindow : Window
         // 用 LayoutUpdated 持续落位（与 DiscoverView 的 SelectionHighlight 同一做法），
         // 避免只在属性变化当帧按旧 Bounds 算一次就卡住。
         NavListLayoutUpdated();
-        SizeChanged += (_, _) => { if(_startupStarted)FinishStartupEntrance(); Classes.Set("compact-page", Bounds.Width < 1100); PageHost.FinishTransition(); UpdatePage(); UpdateSidebar(userInitiated: false); };
+        SizeChanged += (_, _) =>
+        {
+            if(_startupStarted)FinishStartupEntrance();
+            var scale = Math.Clamp(Math.Min(Bounds.Width / 1280, Bounds.Height / 820), 0.9, 1.6);
+            ShellScale.LayoutTransform = new ScaleTransform(scale, scale);
+            if (OperatingSystem.IsWindows()) ExtendClientAreaTitleBarHeightHint = 52 * scale;
+            Classes.Set("compact-page", Bounds.Width / scale < 1100);
+            PageHost.FinishTransition(); UpdatePage(); UpdateSidebar(userInitiated: false);
+        };
         Activated += (_, _) => Classes.Set("inactive", false);
         Deactivated += (_, _) => Classes.Set("inactive", true);
         Opened += (_,_) =>
@@ -129,6 +137,7 @@ public sealed partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnDrop);
         DragDrop.SetAllowDrop(this, true);
     }
+
 
     private void MinimizeWindow(object? sender,RoutedEventArgs e) => WindowState=WindowState.Minimized;
     private void ToggleMaximizeWindow(object? sender,RoutedEventArgs e) => WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
