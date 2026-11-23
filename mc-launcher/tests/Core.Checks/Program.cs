@@ -35,6 +35,8 @@ if (HorizonFixture.IsFixture) return HorizonFixture.Run(args);
 
 if (OptimizationChecks.IsJavaFixture(args)) return OptimizationChecks.RunJavaFixture();
 
+if (ForgePauseChecks.IsInstaller(args)) return ForgePauseChecks.RunInstaller(args[3]);
+
 var failures = new List<string>();
 var passes = 0;
 
@@ -62,6 +64,13 @@ if (args.Contains("--persistent-task-failures"))
 {
     await PersistentTaskFailureChecks.RunAsync(Check);
     Console.WriteLine($"Persistent tasks: {passes} passed, {failures.Count} failed");
+    return failures.Count == 0 ? 0 : 1;
+}
+
+if (args.Contains("--forge-pause"))
+{
+    await ForgePauseChecks.RunAsync(Check);
+    Console.WriteLine($"Forge pause: {passes} passed, {failures.Count} failed");
     return failures.Count == 0 ? 0 : 1;
 }
 

@@ -78,6 +78,7 @@ public sealed class ForgeInstallerRunner(
 
         // ③ 跑 installer
         progress?.Report(ModpackImportProgress.Of($"安装 Forge {forgeVersion}", 0, $"java {java.MajorVersion} · {java.ExecutablePath}"));
+        ct.ThrowIfCancellationRequested();
 
         var output = new StringBuilder();
         var startInfo = new ProcessStartInfo
@@ -128,8 +129,12 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException)
         {
             TryKill(process);
-            // The JSON may be written before processors finish; do not treat a cancelled install as complete.
-            File.Delete(versionJson);
+            // Forge may write the JSON before patching, or finish just as cancellation arrives.
+            if (process.HasExited && process.ExitCode != 0)
+            {
+                try { File.Delete(versionJson); }
+                catch (DirectoryNotFoundException) { }
+            }
             throw;
         }
 
