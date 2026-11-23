@@ -97,12 +97,28 @@ public sealed class PersistentTasks
     public DurableTaskRecord Add(DurableTaskRequest request)
     {
         var item=new DurableTaskRecord(Guid.NewGuid().ToString("N"),request with{GameRoot=Path.GetFullPath(request.GameRoot),Arguments=new(request.Arguments)},DurableTaskState.Ready,0,"等待开始",DateTimeOffset.UtcNow,[]){QueueOrder=DateTimeOffset.UtcNow.UtcTicks};
-        lock(_sync){_tasks.Add(item);Save(item);}Changed?.Invoke();return item;
+        lock (_sync)
+        {
+            Save(item);
+            _tasks.Add(item);
+        }
+        Changed?.Invoke();
+        return item;
     }
     private void Save(DurableTaskRecord record)=>ExperienceFiles.Write(ExperienceFiles.Child(_root,record.Id+".json"),record);
     private void Update(string id,Func<DurableTaskRecord,DurableTaskRecord> update)
     {
-        lock(_sync){var index=_tasks.FindIndex(x=>x.Id==id);if(index<0)return;_tasks[index]=update(_tasks[index]);Save(_tasks[index]);}Changed?.Invoke();
+        lock (_sync)
+        {
+            var index = _tasks.FindIndex(task => task.Id == id);
+            if (index < 0) return;
+            var previous = _tasks[index];
+            var updated = update(previous);
+            if (ReferenceEquals(updated, previous)) return;
+            Save(updated);
+            _tasks[index] = updated;
+        }
+        Changed?.Invoke();
     }
     public async Task RunAsync(string id,CancellationToken ct=default)
     {
@@ -133,45 +149,85 @@ public sealed class PersistentTasks
     }
     private async Task RunOneAsync(string id,CancellationToken ct)
     {
-        DurableTaskRecord item;DurableExecution execution;CancellationTokenSource cancellation;
-        lock(_sync)
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        TaskCompletionSource completion;
+        DurableTaskRecord item;
+        DurableExecution execution;
+        lock (_sync)
         {
-            if(_active is not null)throw new InvalidOperationException("请先暂停或完成当前任务。");
-            item=_tasks.Single(x=>x.Id==id);if(!item.CanResume)throw new InvalidOperationException("该任务无需恢复。");
-            _active=id;_running=cancellation=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _completion=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_active is not null) throw new InvalidOperationException("请先暂停或完成当前任务。");
+            var index = _tasks.FindIndex(task => task.Id == id);
+            if (index < 0 || !_tasks[index].CanResume) throw new InvalidOperationException("该任务无需恢复。");
+            item = _tasks[index];
             // Continue existing archives in their old location; new bulk tasks live on the game disk.
-            _execution=execution=new(System.IO.Directory.Exists(LegacyWorkspace(id))?LegacyWorkspace(id):WorkspacePath(item));
-            foreach(var path in item.Partials)execution.Partials.TryAdd(path,0);
+            var legacy = LegacyWorkspace(id);
+            execution = new(Directory.Exists(legacy) ? legacy : WorkspacePath(item));
+            foreach (var path in item.Partials) execution.Partials.TryAdd(path, 0);
+
+            // Publish the active slot only after the Running record is durable.
+            var running = item with { State = DurableTaskState.Running, Detail = "正在校验已完成文件…" };
+            Save(running);
+            completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _tasks[index] = running;
+            _active = id;
+            _running = cancellation;
+            _execution = execution;
+            _completion = completion;
         }
-        var previous=DurableExecution.Current;DurableExecution.Current=execution;
-        Update(id,t=>t with{State=DurableTaskState.Running,Detail="正在校验已完成文件…"});
-        var last=DateTimeOffset.MinValue;
+
+        var previous = DurableExecution.Current;
+        var last = DateTimeOffset.MinValue;
+        var completing = false;
         try
         {
+            DurableExecution.Current = execution;
+            Changed?.Invoke();
             var handler=Execute??throw new InvalidOperationException("任务处理器尚未就绪。");
             await handler(item.Request,new DirectProgress<TaskProgress>(p=>
             {
                 if(cancellation.IsCancellationRequested)return;
                 var now=DateTimeOffset.UtcNow;if(now-last<TimeSpan.FromMilliseconds(250)&&p.Percent<100)return;
-                last=now;Update(id,t=>t.State==DurableTaskState.Running?t with{Percent=Math.Clamp(p.Percent,0,100),Detail=p.Detail,Partials=execution.Partials.Keys.ToArray()}:t);
+                last=now;Update(id,t=>ReferenceEquals(_execution,execution)&&t.State==DurableTaskState.Running?t with{Percent=Math.Clamp(p.Percent,0,100),Detail=p.Detail,Partials=execution.Partials.Keys.ToArray()}:t);
             }),cancellation.Token).ConfigureAwait(false);
             if(!execution.Committed)cancellation.Token.ThrowIfCancellationRequested();
             var leftover=CleanWorkspaces(item);
+            completing = true;
             Update(id,t=>t with{State=DurableTaskState.Completed,Percent=100,Detail=(item.Request.Kind switch { "world-backup" => "世界备份已完成", "world-restore" or "pack-restore" => "恢复已完成", "repair" => "文件修复已完成", "clone" => "游戏副本已创建", "update" or "pack-update" or "mod-batch" => "更新已完成", _ => "安装完成" })+(leftover.Count>0?"；部分临时文件被占用，可在存储管理重试清理。":""),Partials=leftover});
         }
-        catch(OperationCanceledException)
+        catch(OperationCanceledException) when (!completing)
         {
             Update(id,t=>t with{State=execution.Pausing?DurableTaskState.Paused:DurableTaskState.Canceled,Detail=execution.Pausing?"断点与安装清单已保存；可恢复。":"任务已取消，正在清理未完成文件。",Partials=execution.Partials.Keys.ToArray(),NeedsRecovery=execution.RecoveryRequired});
             if(!execution.Pausing)Cleanup(id);
         }
-        catch(Exception ex)
+        catch(Exception ex) when (!completing)
         {Update(id,t=>t with{State=DurableTaskState.Failed,Detail=ErrorText.Describe(ex)+(execution.RecoveryRequired?"；原文件恢复未完成，恢复资料已保留，请先检查下载暂存目录。":""),Partials=execution.Partials.Keys.ToArray(),NeedsRecovery=execution.RecoveryRequired});}
         finally
         {
             DurableExecution.Current=previous;
-            lock(_sync){_active=null;_execution=null;_running=null;_completion?.TrySetResult();}
-            cancellation.Dispose();Changed?.Invoke();
+            lock (_sync)
+            {
+                _active = null;
+                _execution = null;
+                _running = null;
+                _completion = null;
+                completion.TrySetResult();
+
+                var index = _tasks.FindIndex(task => task.Id == id);
+                if (index >= 0 && _tasks[index].State == DurableTaskState.Running)
+                {
+                    // Preserve the recovery view of the last durable Running record.
+                    var needsRecovery = execution.RecoveryRequired || execution.Committed;
+                    _tasks[index] = _tasks[index] with
+                    {
+                        State = DurableTaskState.Paused,
+                        Detail = needsRecovery ? "任务状态未能写入磁盘，请先检查已提交的操作或恢复目录。" :
+                            "任务状态未能写入磁盘。恢复写入后可继续处理。",
+                        Partials = execution.Partials.Keys.ToArray(),
+                        NeedsRecovery = needsRecovery,
+                    };
+                }
+            }
+            Changed?.Invoke();
         }
     }
     public void Pause(string id)

@@ -10,21 +10,18 @@ public sealed record LaunchPlan(
     IReadOnlyList<string> GameArguments,
     string WorkingDirectory)
 {
-    /// <summary>
-    /// 生成 Java 9+ 的 @argfile 内容。两个坑必须在这里一次性处理掉：
-    /// 1) argfile 里反斜杠是转义符 → 全部换成正斜杠，否则 Windows 路径会被吃掉；
-    /// 2) 含空格/引号的参数必须用双引号包住，内部引号转义。
-    /// </summary>
-    public string ToArgFileContent()
+    public int DirectJvmArgumentCount { get; internal init; }
+
+    /// <summary>Only the JVM suffix after the last credential-bearing argument may be written to disk.</summary>
+    public string ToJvmArgFileContent()
     {
         var builder = new StringBuilder();
-        foreach (var arg in JvmArguments)
-            builder.AppendLine(Quote(arg.Replace('\\', '/')));
-
-        builder.AppendLine(Quote(MainClass));
-
-        foreach (var arg in GameArguments)
-            builder.AppendLine(Quote(arg.Replace('\\', '/')));
+        foreach (var argument in JvmArguments.Skip(DirectJvmArgumentCount))
+        {
+            var escaped = argument.Replace("\\", "\\\\").Replace("\"", "\\\"")
+                .Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t").Replace("\f", "\\f");
+            builder.Append('"').Append(escaped).AppendLine("\"");
+        }
 
         return builder.ToString();
     }

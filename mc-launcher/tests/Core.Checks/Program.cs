@@ -44,6 +44,27 @@ void Check(string name, bool condition, string? detail = null)
     else { failures.Add(detail is null ? name : $"{name} —— {detail}"); Console.WriteLine($"  [FAIL] {name}{(detail is null ? "" : " —— " + detail)}"); }
 }
 
+if (args.Length == 4 && args[0] == "--java-argfile")
+{
+    await Launcher.CoreChecks.JavaArgFileChecks.RunAsync(args, Check);
+    Console.WriteLine($"Java argfile: {passes} passed, {failures.Count} failed");
+    return failures.Count == 0 ? 0 : 1;
+}
+
+if (args.Contains("--version-inheritance"))
+{
+    await VersionInheritanceChecks.RunAsync(Check);
+    Console.WriteLine($"Version inheritance: {passes} passed, {failures.Count} failed");
+    return failures.Count == 0 ? 0 : 1;
+}
+
+if (args.Contains("--persistent-task-failures"))
+{
+    await PersistentTaskFailureChecks.RunAsync(Check);
+    Console.WriteLine($"Persistent tasks: {passes} passed, {failures.Count} failed");
+    return failures.Count == 0 ? 0 : 1;
+}
+
 if(args.Contains("--runtime-mods")){RuntimeModChecks.Run(Check);Console.WriteLine($"Runtime mods: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;}
 if(args.Contains("--rust-content")){await HorizonContentChecks.Run(Check,args.Contains("--live"));Console.WriteLine($"Rust content: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;}
 
@@ -202,15 +223,14 @@ Console.WriteLine("== 5. argfile 转义 ==");
     var plan = new LaunchPlan(
         @"C:\java\bin\java.exe",
         "net.minecraft.client.main.Main",
-        ["-Xmx2G", @"-Dfoo=C:\Users\me\mc"],
+        ["-Xmx2G", @"-Dfoo=C:\Users\me\我的 游戏"],
         ["--gameDir", @"C:\Users\me\我的 游戏"],
         @"C:\Users\me\我的 游戏");
 
-    var content = plan.ToArgFileContent();
+    var content = plan.ToJvmArgFileContent();
 
-    Check("反斜杠转成正斜杠", content.Contains("C:/Users/me/mc") && !content.Contains(@"C:\Users"));
-    Check("含空格参数加引号", content.Contains("\"C:/Users/me/我的 游戏\""));
-    Check("mainClass 单独一行", content.Contains("net.minecraft.client.main.Main\n") || content.Contains("net.minecraft.client.main.Main\r\n"));
+    Check("JVM 参数文件保留含空格的中文路径和反斜杠", content.Contains("\"-Dfoo=C:\\\\Users\\\\me\\\\我的 游戏\""));
+    Check("JVM 参数文件不包含主类或游戏参数", !content.Contains("net.minecraft.client.main.Main") && !content.Contains("--gameDir"));
 }
 
 Console.WriteLine("== 5b. 启动参数直传还是 @argfile ==");
@@ -239,7 +259,7 @@ Console.WriteLine("== 5b. 启动参数直传还是 @argfile ==");
     {
         // JVM 在 Windows 上按系统 ANSI 代码页读 @argfile。写成 UTF-8 时，classpath 里带中文的条目
         // 会变成乱码 → ClassNotFoundException: net.minecraft.client.main.Main。
-        var ansi = Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(vanilla.ToArgFileContent());
+        var ansi = Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(vanilla.ToJvmArgFileContent());
         Check("中文路径能按系统 ANSI 代码页写进 argfile", ansi is not null);
         Check("argfile 字节就是 ANSI 编码，不是 UTF-8",
             ansi is not null && Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(vanilla).SequenceEqual(ansi));
@@ -1988,8 +2008,10 @@ Check("非网络错误不硬塞建议",
 }
 
 await ExperienceChecks.RunAsync(Check);
+await PersistentTaskFailureChecks.RunAsync(Check);
 await ModWorkbenchChecks.RunAsync(Check);
 await MaintenanceChecks.RunAsync(Check);
+await VersionInheritanceChecks.RunAsync(Check);
 await LauncherUpdateChecks.RunAsync(Check);
 await ModpackUpgradeChecks.RunAsync(Check);
 await SettingsSyncChecks.RunAsync(Check);

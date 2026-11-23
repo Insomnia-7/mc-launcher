@@ -1380,7 +1380,6 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             if(PrepareAppearance is not null)await PrepareAppearance(instance.InstanceId,account is not null,cts.Token);
-            var jarVersionId = version.LauncherParentId ?? version.Id;
             var context = new LaunchContext(
                 PlayerName: account?.Name ?? (_library?.OfflineIdentity.Name ?? "Developer"),
                 Uuid: account?.Uuid ?? (_library?.OfflineIdentity.Uuid ?? LaunchContext.OfflineUuid("Developer")),
@@ -1391,7 +1390,7 @@ public sealed partial class MainViewModel : ObservableObject
                 GameDirectory: Path.Combine(GameRoot, "instances", instance.InstanceId, ".minecraft"),
                 AssetsRoot: Path.Combine(GameRoot, "assets"),
                 LibrariesRoot: Path.Combine(GameRoot, "libraries"),
-                ClientJarPath: Path.Combine(GameRoot, "versions", jarVersionId, jarVersionId + ".jar"),
+                ClientJarPath: Path.Combine(GameRoot, version.ClientJarRelativePath),
                 MemoryMb: settings.MemoryMb,
                 JvmPreset: settings.JvmPreset,
                 ExtraJvmArgs: settings.ExtraJvmArgs,

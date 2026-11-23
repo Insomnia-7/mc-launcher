@@ -26,7 +26,7 @@ public static class InstallPlanner
         if (version.Downloads?.Client is { } client && version.LauncherParentId is null)
         {
             Add(client.Url,
-                $"versions/{version.Id}/{version.Id}.jar",
+                version.ClientJarRelativePath,
                 client.Size, client.Sha1, DownloadKind.Client);
         }
 

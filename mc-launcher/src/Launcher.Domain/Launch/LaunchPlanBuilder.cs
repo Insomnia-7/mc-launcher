@@ -22,15 +22,20 @@ public static class LaunchPlanBuilder
 
         var variables = BuildVariables(version, ctx, launch, classPath, nativesDirectory);
 
-        var jvm = BuildJvmArguments(version, ctx, variables, launch);
+        var jvm = MoveClassPathToEnd(BuildJvmArguments(version, ctx, variables, launch));
         var game = BuildGameArguments(version, ctx, variables, launch);
 
         return new LaunchPlan(
             JavaPath: javaPath,
             MainClass: version.MainClass,
-            JvmArguments: MoveClassPathToEnd(jvm),
+            JvmArguments: jvm,
             GameArguments: game,
-            WorkingDirectory: launch.GameDirectory);
+            WorkingDirectory: launch.GameDirectory)
+        {
+            // Version profiles can expand either authentication placeholder in JVM options too.
+            DirectJvmArgumentCount = string.IsNullOrEmpty(launch.AccessToken)
+                ? 0 : jvm.FindLastIndex(argument => argument.Contains(launch.AccessToken, StringComparison.Ordinal)) + 1,
+        };
     }
 
     public static IReadOnlyDictionary<string, string> BuildVariables(

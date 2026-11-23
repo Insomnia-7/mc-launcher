@@ -31,8 +31,14 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          if($env:RELEASE_TAG -notmatch '^desktop-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$'){throw '无效的桌面版本标签'}
-          "RELEASE_VERSION=$($Matches[1])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($env:RELEASE_TAG -notmatch '\Adesktop-v(?<version>(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-(?<suffix>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?)\z') {
+            throw '无效的桌面版本标签'
+          }
+          $version = $Matches.version
+          $suffix = $Matches.suffix
+          if ($suffix -split '\.' -match '\A0[0-9]+\z') { throw '无效的桌面版本标签' }
+          $prerelease = if ($suffix) { 'true' } else { 'false' }
+          "RELEASE_VERSION=$version", "RELEASE_PRERELEASE=$prerelease" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: 构建与回归
         shell: pwsh
         run: |
@@ -69,7 +75,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          gh release create $env:RELEASE_TAG --verify-tag --draft --title "方隅 $env:RELEASE_VERSION" --notes-file desktop-payload/release-notes.md desktop-payload/Fangyu.exe desktop-payload/update.json desktop-payload/update.json.sig
+          if ($env:RELEASE_PRERELEASE -cnotin @('true', 'false')) { throw '缺少有效的桌面发布类型' }
+          $latest = if ($env:RELEASE_PRERELEASE -eq 'true') { 'false' } else { 'true' }
+          gh release create $env:RELEASE_TAG --verify-tag --draft "--prerelease=$env:RELEASE_PRERELEASE" --title "方隅 $env:RELEASE_VERSION" --notes-file desktop-payload/release-notes.md desktop-payload/Fangyu.exe desktop-payload/update.json desktop-payload/update.json.sig
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-          gh release edit $env:RELEASE_TAG --draft=false --latest
+          gh release edit $env:RELEASE_TAG --draft=false "--latest=$latest"
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}

@@ -217,7 +217,7 @@ internal static class FollowupChecks
         var prep = await LaunchPreparer.PrepareAsync(version, PlatformContext.Current, context, root);
         var direct = LaunchPlanBuilder.Build(version, PlatformContext.Current, prep.Context, "java");
         var reused = LaunchPlanBuilder.Build(version, PlatformContext.Current, prep.Context, "java", prep.ClassPath);
-        check("共享 classpath 不改变启动参数", direct.ToArgFileContent() == reused.ToArgFileContent(), null);
+        check("共享 classpath 不改变启动参数", direct.MainClass == reused.MainClass && direct.JvmArguments.SequenceEqual(reused.JvmArguments) && direct.GameArguments.SequenceEqual(reused.GameArguments), null);
         var regular = await LaunchPreflight.CheckAsync(version, PlatformContext.Current, prep.Context);
         var cached = await LaunchPreflight.CheckAsync(version, PlatformContext.Current, prep.Context, preparedClassPath: prep.ClassPath);
         check("共享 classpath 不改变预检结果", regular.Describe() == cached.Describe() && prep.ClassPath is not null, null);

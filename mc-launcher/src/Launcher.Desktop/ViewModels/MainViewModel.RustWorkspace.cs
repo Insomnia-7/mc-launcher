@@ -360,20 +360,39 @@ public sealed partial class MainViewModel
     {
         if(HorizonBusy||SelectedHorizonInstance is not {} instance)return;
         var name=RustRenameText.Trim();if(name.Length is 0 or >80){HorizonHint="实例名称需要 1–80 个字符。";return;}
-        var renamed=instance with{Name=name};var index=HorizonInstances.IndexOf(instance);HorizonInstances[index]=renamed;SelectedHorizonInstance=renamed;SaveHorizon();HorizonHint="实例已重命名。";
+        if(name==instance.Name)return;
+        var renamed=instance with{Name=name};
+        try
+        {
+            _horizonInstanceRegistry.Save(HorizonInstances.Select(i=>i==instance ? renamed : i).ToArray());
+            HorizonInstances[HorizonInstances.IndexOf(instance)]=renamed;
+            SelectedHorizonInstance=renamed;
+            WriteHorizonInstanceRecovery(renamed);
+            ReportHorizonRegistryStatus("实例已重命名。");
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {HorizonHint=ErrorText.Describe(ex);}
     }
     [RelayCommand] private Task ScanRustInstancesAsync()=>HorizonOperation(ct=>
     {
-        var root=Path.Combine(_horizon.Root,"instances");var found=0;
+        ReloadHorizonRegistries();
+        _horizonInstanceRegistry.EnsureCurrent();
+        _horizonBuildRegistry.EnsureCurrent();
+        var root=Path.Combine(_horizon.Root,"instances");var found=new List<HorizonInstance>();
         if(Directory.Exists(root))foreach(var directory in Directory.EnumerateDirectories(root))
         {
             ct.ThrowIfCancellationRequested();ExperienceFiles.RejectLinks(directory);
             var instance=ExperienceFiles.Read<HorizonInstance>(Path.Combine(directory,"fangyu-instance.json"));
             if(instance is null||instance.Id!=Path.GetFileName(directory)||HorizonInstances.Any(i=>i.Id==instance.Id)||!HorizonBuilds.Contains(instance.Build))continue;
-            HorizonInstances.Add(instance);found++;
+            found.Add(instance);
+        }
+        if(found.Count>0)
+        {
+            _horizonInstanceRegistry.Save([..HorizonInstances,..found]);
+            foreach(var instance in found)HorizonInstances.Add(instance);
         }
         SelectedHorizonInstance??=FilteredRustInstances.FirstOrDefault();
-        SaveHorizon();NotifyRustInstances();HorizonHint=$"本地 Rust 实例扫描完成，新增 {found} 个实例。";return Task.CompletedTask;
+        NotifyRustInstances();ReportHorizonRegistryStatus($"本地 Rust 实例扫描完成，新增 {found.Count} 个实例。");return Task.CompletedTask;
     });
     [RelayCommand] private void DeleteRustInstance()
     {
@@ -382,8 +401,10 @@ public sealed partial class MainViewModel
         AskConfirm("删除 Rust 实例？","删除此实例的存档、配置和资源。其他实例与共用构建保留。",instance.Name,"删除实例",async()=>await HorizonOperation(ct=>
         {
             if(_horizonRunning.Contains(instance.Id))throw new InvalidOperationException("实例正在运行，未删除。");
+            _horizonInstanceRegistry.EnsureCurrent();
             var directory=_horizon.GameDirectory(instance);if(Directory.Exists(directory))ExperienceFiles.DeleteTree(directory,Path.Combine(_horizon.Root,"instances"));
-            HorizonInstances.Remove(instance);SelectedHorizonInstance=HorizonInstances.FirstOrDefault();SaveHorizon();HorizonHint="已删除 Rust 实例。";return Task.CompletedTask;
+            _horizonInstanceRegistry.Save(HorizonInstances.Where(i=>i!=instance).ToArray());
+            HorizonInstances.Remove(instance);SelectedHorizonInstance=HorizonInstances.FirstOrDefault();ReportHorizonRegistryStatus("已删除 Rust 实例。");return Task.CompletedTask;
         }));
     }
     [RelayCommand] private void DeleteRustBuild()
@@ -393,6 +414,13 @@ public sealed partial class MainViewModel
         if(HasDependentInstances()){HorizonHint="此构建仍被实例使用，请先删除相关实例。";return;}
         var managed=Path.GetFullPath(build.Directory).StartsWith(Path.Combine(_horizon.Root,"builds")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
         AskConfirm("移除 Rust 构建？",managed?"删除这个未使用的受管客户端构建。":"移除导入记录，保留外部构建文件。",build.Title,"移除构建",async()=>await HorizonOperation(ct=>
-        {if(HasDependentInstances())throw new InvalidOperationException("构建已被实例使用。");if(managed&&Directory.Exists(build.Directory))ExperienceFiles.DeleteTree(build.Directory,Path.Combine(_horizon.Root,"builds"));HorizonBuilds.Remove(build);SelectedHorizonBuild=HorizonBuilds.LastOrDefault();SaveHorizon();HorizonHint="构建已移除。";return Task.CompletedTask;}));
+        {
+            _horizonBuildRegistry.EnsureCurrent();
+            _horizonInstanceRegistry.EnsureCurrent();
+            if(HasDependentInstances())throw new InvalidOperationException("构建已被实例使用。");
+            if(managed&&Directory.Exists(build.Directory))ExperienceFiles.DeleteTree(build.Directory,Path.Combine(_horizon.Root,"builds"));
+            _horizonBuildRegistry.Save(HorizonBuilds.Where(b=>b!=build).ToArray());
+            HorizonBuilds.Remove(build);SelectedHorizonBuild=HorizonBuilds.LastOrDefault();ReportHorizonRegistryStatus("构建已移除。");return Task.CompletedTask;
+        }));
     }
 }
