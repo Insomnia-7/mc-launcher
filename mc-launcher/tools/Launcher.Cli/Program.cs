@@ -478,7 +478,7 @@ static async Task<int> RunAsync(string[] args)
             foreach (var arg in plan.JvmArguments) Console.WriteLine("    " + Truncate(arg, 160));
             Console.WriteLine($"  game args ({plan.GameArguments.Count}):");
             foreach (var arg in plan.GameArguments.Take(16)) Console.WriteLine("    " + Truncate(arg, 160));
-            Console.WriteLine($"  argfile 行数: {plan.ToArgFileContent().Split('\n').Length}");
+            Console.WriteLine($"  argfile JVM 参数数: {plan.JvmArguments.Count - plan.DirectJvmArgumentCount}");
             Console.WriteLine($"  classpath 长度: {plan.JvmArguments.LastOrDefault()?.Length ?? 0} 字符");
 
             var preflight = await LaunchPreflight.CheckAsync(version, PlatformContext.Current, context, preparedClassPath: classPath);
@@ -575,10 +575,11 @@ static async Task<int> RunAsync(string[] args)
 
             var gameInstaller = new GameInstaller(downloader, meta, urlRewriter);
             var loaderInstaller = new LoaderInstaller(new LoaderMetaClient(http, urlRewriter), meta, gameInstaller);
+            var installerDownloader = new HttpDownloader(http);
             var forgeInstaller = new ForgeInstallerRunner(
-                downloader, new Launcher.Infrastructure.Java.JavaLocator(), urlRewriter: urlRewriter);
+                downloader, new Launcher.Infrastructure.Java.JavaLocator(), installerDownloader: installerDownloader);
             var neoForgeInstaller = new NeoForgeInstallerRunner(
-                downloader, new Launcher.Infrastructure.Java.JavaLocator(), urlRewriter: urlRewriter);
+                downloader, new Launcher.Infrastructure.Java.JavaLocator(), installerDownloader: installerDownloader);
             var modpackInstaller = new ModpackInstaller(
                 gameInstaller, loaderInstaller, forgeInstaller, neoForgeInstaller, downloader);
 
