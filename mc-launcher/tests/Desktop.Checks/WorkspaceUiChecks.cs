@@ -14,7 +14,7 @@ internal static class WorkspaceUiChecks
         File.WriteAllText(Path.Combine(model.GameRoot,".fangyu-library"),"1");
         T Find<T>(string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         model.ShowInstancesCommand.Execute(null);model.SetLibraryLayoutCommand.Execute("cards");model.SelectedTheme=model.ThemeChoices.Single(t=>t.Id=="glacier");window.Width=1180;window.Height=800;pump(120);
-        check("游戏实例、Rust、资源、任务和设置入口可见",new[]{"LibraryNav","RustNav","DiscoverNav","TaskCenterEntry","SettingsEntry"}.All(n=>Find<Button>(n).IsEffectivelyVisible)&&model.IsLibraryPage);
+        check("游戏实例、资源、任务和设置入口可见",new[]{"LibraryNav","DiscoverNav","TaskCenterEntry","SettingsEntry"}.All(n=>Find<Button>(n).IsEffectivelyVisible)&&model.IsLibraryPage);
         check("游戏库集中展示所有实例",model.LibraryEntries.Count==model.Instances.Count&&Find<ItemsControl>("LibraryCards").IsEffectivelyVisible);
         model.LibraryQuery="no-such-game-98765";pump(40);check("搜索无匹配保留明确空状态",model.LibraryHasNoResults&&model.LibraryEntries.Count==0);
         model.LibraryQuery="1.21.4";pump(40);check("游戏库可按游戏版本搜索",model.LibraryEntries.Any(e=>e.Instance.BaseVersion=="1.21.4")&&model.LibraryEntries.All(e=>(e.Name+e.Meta).Contains("1.21.4")));

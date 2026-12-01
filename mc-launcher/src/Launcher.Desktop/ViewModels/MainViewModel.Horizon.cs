@@ -29,8 +29,9 @@ public sealed partial class MainViewModel
     public ObservableCollection<HorizonBuild> HorizonBuilds {get;}=[];
     public ObservableCollection<HorizonInstance> HorizonInstances {get;}=[];
     public bool IsHorizonPage=>ShellPage=="horizon";
+    public bool IsHorizonAvailable => _horizon is not null;
     public bool HasHorizonInstances=>HorizonInstances.Count>0;
-    public bool CanEditHorizon=>!HorizonBusy;
+    public bool CanEditHorizon=>IsHorizonAvailable&&!HorizonBusy;
     public void InitializeHorizon(HorizonClient client)
     {
         _horizon=client;
@@ -44,6 +45,7 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private void OpenHorizon()
     {
+        if(!IsHorizonAvailable)return;
         BeforeMainNavigation?.Invoke();
         if(!HorizonBusy)ReloadHorizonRegistries();
         IsHorizonOpen=true;
@@ -85,7 +87,7 @@ public sealed partial class MainViewModel
     }
     private async Task HorizonOperation(Func<CancellationToken,Task> action)
     {
-        if(HorizonBusy)return;
+        if(!CanEditHorizon)return;
         HorizonBusy=true;using var cts=new CancellationTokenSource();_horizonCts=cts;
         try{await action(cts.Token);}
         catch(OperationCanceledException){HorizonHint="已取消。已有实例与存档保留。";}
@@ -139,7 +141,7 @@ public sealed partial class MainViewModel
     });
     [RelayCommand] private async Task ImportHorizonAsync()
     {
-        if(HorizonBusy)return;
+        if(!CanEditHorizon)return;
         var directory=await PlatformUi.PickFolderAsync("选择完整 Horizon 构建目录");if(directory is null)return;
         AskConfirm("导入本地 Rust 构建","导入时会运行构建的接口检测。请只选择你自行编译或可信来源的程序。",directory,"导入并检测",async()=>await ImportHorizonBuildAsync(directory));
     }
@@ -164,7 +166,7 @@ public sealed partial class MainViewModel
     });
     [RelayCommand] private void ClearHorizonCache()
     {
-        if(HorizonBusy)return;
+        if(!CanEditHorizon)return;
         if(_horizonRunning.Count>0){HorizonHint="请先退出所有正在运行的 Rust 实例，再清理缓存。";return;}
         AskConfirm("清理 Rust 缓存？","清理已转换资源、下载的原版转换文件和受管构建的转换缓存。客户端、实例与存档保留；下次启动前需要重新准备资源。",_horizon.Root,"清理缓存",async()=>await HorizonOperation(async ct=>
         {
@@ -175,7 +177,7 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private void CreateHorizonInstance()
     {
-        if(HorizonBusy)return;
+        if(!CanEditHorizon)return;
         if(SelectedHorizonBuild is not {} build){ReportHorizonRegistryStatus("请先安装或导入一个 Horizon 构建。");return;}
         var name=HorizonName.Trim();if(name.Length is 0 or >80){HorizonHint="请输入1–80个字符的实例名称。";return;}
         var instance=new HorizonInstance(Guid.NewGuid().ToString("N"),name,build);

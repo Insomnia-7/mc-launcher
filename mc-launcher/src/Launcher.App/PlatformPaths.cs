@@ -12,14 +12,35 @@ public static class AppPaths
     /// </summary>
     public static string DataRootSettingsFile => Path.Combine(AppContext.BaseDirectory, "fangyu-data-root.txt");
     public static string DataDirectory { get; } = ResolveDataDirectory();
+    public static string? DataRootFallbackNotice { get; private set; }
     private static string ResolveDataDirectory()
     {
         if (Environment.GetEnvironmentVariable("MCLAUNCHER_HOME") is { Length: > 0 } home) return Path.GetFullPath(home);
-        if (File.Exists(DataRootSettingsFile)) return Path.GetFullPath(File.ReadAllText(DataRootSettingsFile).Trim());
+        var selectorFailed = false;
+        try
+        {
+            var saved = File.ReadAllText(DataRootSettingsFile).Trim();
+            if (Path.IsPathFullyQualified(saved)) return Path.GetFullPath(saved);
+            selectorFailed = true;
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            selectorFailed = true;
+        }
+
+        var fallback = OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fangyu") : Path.Combine(AppContext.BaseDirectory, "FangyuData");
+        if (selectorFailed)
+        {
+            DataRootFallbackNotice = $"启动器数据位置无效，本次使用 {fallback}。请检查程序旁的 fangyu-data-root.txt。";
+            return fallback;
+        }
+
         var legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MCLauncher");
         // Preserve existing users. A fresh portable download keeps its data beside the EXE.
         if (Directory.Exists(legacy) && Directory.EnumerateFileSystemEntries(legacy).Any()) return legacy;
-        return OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fangyu") : Path.Combine(AppContext.BaseDirectory, "FangyuData");
+        return fallback;
     }
     public static bool IsGameRootConfirmed => Environment.GetEnvironmentVariable("MCLAUNCHER_GAME_ROOT") is { Length: > 0 } || SavedGameRootReadable;
     private static bool SavedGameRootReadable;

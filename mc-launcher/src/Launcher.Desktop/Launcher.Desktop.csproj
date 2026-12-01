@@ -9,7 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyTitle>方隅</AssemblyTitle>
     <Product>方隅</Product>
-    <Description>方隅 · Minecraft Java 与 Rust 客户端启动器</Description>
+    <Description>方隅 · Minecraft Java 版启动器</Description>
     <ApplicationIcon>Assets/Brand/fangyu.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

@@ -58,7 +58,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button Grid.Row="1" Content="Rust 资源 →" Command="{Binding OpenRustResourcesCommand}" HorizontalAlignment="Stretch"/>
+        <Button x:Name="DiscoverHorizonEntry" Grid.Row="1" IsVisible="{Binding IsHorizonAvailable}" Content="Rust 资源 →" Command="{Binding OpenRustResourcesCommand}" HorizontalAlignment="Stretch"/>
       </Grid>
       <Border x:Name="ResourceSearchPanel" Grid.Row="0" IsVisible="{Binding Download.ShowsBrowseControls}" Classes="" Padding="0" Margin="0" Grid.Column="1">
         <StackPanel Spacing="6">

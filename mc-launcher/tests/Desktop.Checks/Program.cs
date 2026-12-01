@@ -96,7 +96,8 @@ internal static class Program
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("MCLauncher-UI-Checks/0.2.0");
                 s.AddSingleton<Launcher.Application.Mods.IModrinthClient>(new Launcher.Infrastructure.Modrinth.ModrinthClient(client));
                 s.AddSingleton<Launcher.Application.Mods.IResourcePresentationClient>(new Launcher.Infrastructure.Meta.ResourcePresentationClient(client,Path.Combine(root,"live-cache")));
-            } });
+            } }, enableHorizon: registryChecks is not null || liveHorizon ||
+                args.Any(a => a is "--horizon" or "--gray" or "--navigation-fixes"));
         var clock = Stopwatch.StartNew();
         var model = services.GetRequiredService<MainViewModel>();
         var window = new MainWindow { DataContext = model, Width = 1180, Height = 800 }; PlatformUi.Window = window;

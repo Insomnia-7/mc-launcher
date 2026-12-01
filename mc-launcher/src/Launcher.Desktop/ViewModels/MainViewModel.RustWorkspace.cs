@@ -132,7 +132,7 @@ public sealed partial class MainViewModel
     {
         if(int.TryParse(tab,out var value)&&value is >=0 and <=6)RustTab=value;
     }
-    [RelayCommand] private void OpenRustResources(){OpenHorizon();BrowseInstanceResources();}
+    [RelayCommand] private void OpenRustResources(){if(!IsHorizonAvailable)return;OpenHorizon();BrowseInstanceResources();}
     [RelayCommand] private void ShowRustDiscover()=>RustShowingInstalled=false;
     [RelayCommand] private void ShowRustInstalled()=>RustShowingInstalled=true;
     [RelayCommand] private void BeginRustInstance()
@@ -239,7 +239,7 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private async Task RefreshRustResourcesAsync()
     {
-        if(RustCatalogBusy||HorizonBusy)return;RustCatalogBusy=true;RustCatalogHint="正在读取 Horizon 官方资源索引…";
+        if(!CanEditHorizon||RustCatalogBusy)return;RustCatalogBusy=true;RustCatalogHint="正在读取 Horizon 官方资源索引…";
         try
         {
             _rustIndex=await _horizon.ContentClient.LoadAsync(CancellationToken.None);

@@ -64,7 +64,7 @@ public sealed partial class MainViewModel
     public ObservableCollection<string> LibraryGroups {get;}=["全部分组","未分组"];
     public string LibraryResultText=>$"{LibraryEntries.Count} / {Instances.Count}";
     public bool LibraryHasNoResults=>LibraryEntries.Count==0&&HasInstances;
-    public string ShellPage=>IsNetworkOpen?"network":IsPreferencesOpen?"settings":IsHorizonOpen?"horizon":IsExperienceOpen?"experience":IsMultiplayerOpen?"multiplayer":IsDetailOpen&&SelectedInstance is not null?"detail":IsDevShowcaseEnabled&&IsShowcaseOpen?"showcase":IsHomeSection?"home":IsInstanceSection?"library":"discover";
+    public string ShellPage=>IsNetworkOpen?"network":IsPreferencesOpen?"settings":IsHorizonAvailable&&IsHorizonOpen?"horizon":IsExperienceOpen?"experience":IsMultiplayerOpen?"multiplayer":IsDetailOpen&&SelectedInstance is not null?"detail":IsDevShowcaseEnabled&&IsShowcaseOpen?"showcase":IsHomeSection?"home":IsInstanceSection?"library":"discover";
     public string ShellPageTitle => ShellPage switch
     {
         "home" => "主页",

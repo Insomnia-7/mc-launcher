@@ -141,6 +141,7 @@ public sealed partial class MainViewModel : ObservableObject
         _versionMeta=meta;
         RefreshAccountChoices(selectCurrent: true);
         RefreshInstances();
+        if (AppPaths.DataRootFallbackNotice is { } dataRootNotice) StatusText = dataRootNotice;
         _logger.LogInformation("主视图初始化完成：{Count} 个版本，游戏目录 {GameRoot}", Instances.Count, GameRoot);
     }
 

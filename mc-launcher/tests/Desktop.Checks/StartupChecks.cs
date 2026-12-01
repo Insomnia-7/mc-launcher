@@ -19,10 +19,20 @@ internal static class StartupChecks
         Environment.SetEnvironmentVariable("MCLAUNCHER_HOME",Path.Combine(root,"data"));
         Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT",Path.Combine(root,"game"));
         AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();AppPaths.EnsureCreated();
+        var queuePath = Path.Combine(AppPaths.DataDirectory, "download-queue.json");
+        File.WriteAllText(queuePath, """{"autoContinue":false}""");
+        using var lockedQueue = File.Open(queuePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var services=LauncherServices.Create();var model=services.GetRequiredService<MainViewModel>();
         model.SelectedMotion=model.MotionChoices.Single(x=>x.Id=="smooth");
         using var stop=new CancellationTokenSource();var passed=0;var exit=1;
         void Check(string name,bool ok){if(!ok)throw new InvalidOperationException(name);passed++;Console.WriteLine("PASS "+name);}
+        Check("启动时读到关闭的下载接续偏好而不回写", !model.AutoContinueDownloads);
+        model.AutoContinueDownloads = true;
+        Check("下载接续保存失败时保留原值并提示", !model.AutoContinueDownloads && model.StatusText.Contains("无法保存下载接续设置"));
+        lockedQueue.Dispose();
+        model.AutoContinueDownloads = true;
+        Check("下载接续解锁后可以保存", model.AutoContinueDownloads &&
+            Launcher.Application.Experience.ExperienceFiles.Read<QueuePreferences>(queuePath)?.AutoContinue == true);
         var splash=new StartupLogoWindow();splash.Show();
         Dispatcher.UIThread.Post(async ()=>
         {
@@ -35,19 +45,37 @@ internal static class StartupChecks
                 Check("启动标识仅显示图标，不包含方隅文字",splash.Mark.Children.Count==1&&splash.Mark.Children[0] is Image);
                 using(var image=new RenderTargetBitmap(new PixelSize(240,180),new Vector(96,96))){image.Render(splash);image.Save(Path.Combine(root,"startup-logo-transparent.png"),PngBitmapEncoderOptions.Default);}
                 main=new MainWindow{DataContext=model,Width=1280,Height=820};main.PrepareStartupEntrance();
-                var navNames=new[]{"HomeNav","LibraryNav","RustNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+                var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
                 var nav=navNames.Select(name=>main.FindControl<Button>(name)!).ToArray();
-                Check("主窗口展示前已准备八个导航入场",nav.Length==8&&nav.All(x=>x.Opacity==0));
+                Check("主窗口展示前已准备七个导航入场",nav.Length==7&&nav.All(x=>x.Opacity==0));
                 main.Show();splash.Close();await Task.Delay(350);
                 Check("主界面背景仍为原生实色",main.ActualTransparencyLevel==WindowTransparencyLevel.None&&main.Background is ISolidColorBrush{Color.A:255});
                 Check("导航项目由上至下错开进入",nav[0].Opacity>nav[4].Opacity&&nav[4].Opacity>=nav[6].Opacity);
                 await main.StartupEntranceCompletion;await Task.Delay(50);
-                Check("入场结束后八个导航完全显示可点击",nav.All(x=>x.Opacity==1&&x.IsHitTestVisible));
+                Check("入场结束后七个导航完全显示可点击",nav.All(x=>x.Opacity==1&&x.IsHitTestVisible));
                 Check("所有入场位移均已释放",!main.IsStartupEntranceActive&&nav.All(x=>(x.RenderTransform?.Value.M31??0)==0));
                 using(var image=new RenderTargetBitmap(new PixelSize(1280,820),new Vector(96,96))){image.Render(main);image.Save(Path.Combine(root,"startup-main-complete.png"),PngBitmapEncoderOptions.Default);}
                 Check("窗口固定为浅色，标题栏和窗口图标已加载",
                     main.ActualThemeVariant == ThemeVariant.Light && main.Icon is not null &&
                     main.FindControl<Image>("TitleAppIcon")?.Source is not null);
+                var horizonData = Path.Combine(AppPaths.DataDirectory, "horizon");
+                Directory.CreateDirectory(horizonData);
+                var oldRegistry = Path.Combine(horizonData, "instances.json");
+                const string oldRegistryBytes = "旧版实例清单内容";
+                File.WriteAllText(oldRegistry, oldRegistryBytes);
+                Check("正式版隐藏首页和侧栏 Rust 入口", !model.IsHorizonAvailable &&
+                    !main.FindControl<Button>("RustNav")!.IsEffectivelyVisible &&
+                    !main.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "HomeHorizonEntry").IsEffectivelyVisible);
+                model.OpenHorizonCommand.Execute(null);
+                model.OpenRustResourcesCommand.Execute(null);
+                await model.ImportHorizonBuildAsync(horizonData);
+                model.ClearHorizonCacheCommand.Execute(null);
+                model.CreateHorizonInstanceCommand.Execute(null);
+                Check("停用时 Rust 操作不打开页面或修改旧清单", model.IsHomePage && !model.IsHorizonPage &&
+                    !model.HasOverlay && File.ReadAllText(oldRegistry) == oldRegistryBytes);
+                await model.MoveLauncherDataCommand.ExecuteAsync(null);
+                Check("已有 Horizon 数据时暂停迁移并保留原清单", model.DataMoveHint.Contains("Horizon") &&
+                    !model.DataRestartRequired && File.ReadAllText(oldRegistry) == oldRegistryBytes);
                 var background = main.FindControl<Image>("WindowBackground")!;
                 var hero = main.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "HomeHeroBanner");
                 Check("窗口背景图已加载并等比铺满", background.Source is Bitmap &&
