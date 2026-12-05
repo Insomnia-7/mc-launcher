@@ -49,8 +49,7 @@ public sealed class ModpackUpdateService(GameInstaller gameInstaller, ModpackIns
             progress?.Report(ModpackImportProgress.Of("准备整合包更新", 0, pack.Name));
             var files = await source.ResolveFilesAsync(progress, ct).ConfigureAwait(false);
             var selected = files.Where(f => f.ClientRequired && ModpackBaseline.CanManage(f.Path)).ToArray();
-            var entries = selected.Select(f => new DownloadEntry(f.PrimaryUrl ?? throw new InvalidDataException("整合包缺少下载地址：" + f.Path),
-                f.Path, f.FileSize, f.Sha1, DownloadKind.ModpackFile)).ToArray();
+            var entries = selected.Select(f => f.ToDownloadEntry()).ToArray();
             foreach (var file in entries) ExperienceFiles.Child(game, file.RelativePath);
             // A verified local copy can be reused without touching the live instance.
             foreach (var file in selected)
@@ -72,11 +71,13 @@ public sealed class ModpackUpdateService(GameInstaller gameInstaller, ModpackIns
             var incoming = await ModpackBaseline.CaptureAsync(game, pack.Name, pack.VersionId, pack.SourceLabel, retainedOrigin, ct).ConfigureAwait(false);
             var currentGame = System.IO.Path.Combine(instance, ".minecraft");
             var changes = new List<PackFileChange>();
-            foreach (var path in incoming.Files.Keys.Concat(baseline?.Files.Keys.AsEnumerable() ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var oldFiles = baseline is null ? new Dictionary<string, PackManagedFile>(pathComparer) : new Dictionary<string, PackManagedFile>(baseline.Files, pathComparer);
+            foreach (var path in incoming.Files.Keys.Concat(oldFiles.Keys).Distinct(pathComparer).Order(StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
                 if (!ModpackBaseline.CanManage(path)) continue;
-                var old = baseline?.Files.GetValueOrDefault(path);
+                var old = oldFiles.GetValueOrDefault(path);
                 var updated = incoming.Files.GetValueOrDefault(path);
                 var localPath = ExperienceFiles.Child(currentGame, path);
                 var local = await ModpackBaseline.HashAsync(localPath, ct).ConfigureAwait(false);

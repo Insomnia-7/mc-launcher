@@ -39,6 +39,7 @@ internal static class ModpackUpgradeChecks
             new InstanceMetadata("测试整合包", "1", "Modrinth", null, "1.20.1", null, "1.20.1").Write(root, id);
             Write("config/settings.json", "{\"volume\":1,\"quality\":1}"); Write("config/conflict.toml", "quality=1");
             Write("obsolete.txt", "old"); var oldJar = Jar("old.jar", "demo", "1.0");
+            Write("config/Case.txt", "shared");
             var baseline = await ModpackBaseline.CaptureAsync(game, "测试整合包", "1", "Modrinth");
             ExperienceFiles.Write(Path.Combine(instance, ModpackBaseline.FileName), baseline);
             Write("config/settings.json", "{\"volume\":2,\"quality\":1}"); Write("config/conflict.toml", "quality=local");
@@ -46,6 +47,7 @@ internal static class ModpackUpgradeChecks
             var custom = Write("config/user-only.txt", "mine");
             var newJar = Jar("incoming.jar", "demo", "2.0"); var newBytes = File.ReadAllBytes(newJar); File.Delete(newJar);
             var pack = Pack("2", new() {
+                ["config/case.txt"] = "shared"u8.ToArray(),
                 ["mods/new.jar"] = newBytes, ["config/settings.json"] = "{\"volume\":1,\"quality\":2}"u8.ToArray(),
                 ["config/conflict.toml"] = "quality=upstream"u8.ToArray(), ["new.txt"] = "new"u8.ToArray(),
                 ["saves/world/level.dat"] = "must-not-replace-world"u8.ToArray() });
@@ -68,6 +70,7 @@ internal static class ModpackUpgradeChecks
                 cts.Cancel(); Check("应用前取消不改变实例",await Reject(()=>service.ApplyAsync(plan,new Dictionary<string,bool>(),factory,ct:cts.Token))&&File.Exists(oldJar));
             }
             await service.ApplyAsync(plan,new Dictionary<string,bool>(),factory);service.Discard(plan);
+            Check("文件名大小写变化后保留整合包文件",File.ReadAllText(Path.Combine(game,"config/case.txt"))=="shared");
             using(var merged=JsonDocument.Parse(File.ReadAllText(Path.Combine(game,"config/settings.json"))))
                 Check("升级保留本地设置并合入上游设置",merged.RootElement.GetProperty("volume").GetInt32()==2&&merged.RootElement.GetProperty("quality").GetInt32()==2);
             Check("升级删除旧模组并安装新模组",!File.Exists(oldJar)&&File.Exists(Path.Combine(game,"mods/new.jar"))&&!File.Exists(Path.Combine(game,"obsolete.txt")));

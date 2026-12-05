@@ -1,5 +1,5 @@
-using System.Text.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Application.Experience;
 using Launcher.Domain.Install;
 using Launcher.Domain.Versions;
 
@@ -77,18 +77,19 @@ public sealed partial class GameInstaller(
         var unique = entries
             .GroupBy(e => e.RelativePath, StringComparer.Ordinal)
             .Select(g => g.First())
-            .Select(e => e with { Url = _rewriter.Rewrite(e.Url) })
+            .Select(entry =>
+            {
+                var url = _rewriter.Rewrite(entry.Url);
+                return url == entry.Url ? entry : entry with { Url = url, FallbackUrl = entry.FallbackUrl ?? entry.Url };
+            })
             .ToList();
 
         var summary = await downloader.DownloadAsync(unique, gameRoot, progress, ct).ConfigureAwait(false);
 
         // 版本 JSON 必须落盘：M3 的 inheritsFrom 合并、Forge 定位 libraries 都依赖它
         var versionDirectory = Path.Combine(gameRoot, "versions", version.Id);
-        Directory.CreateDirectory(versionDirectory);
-        await File.WriteAllTextAsync(
-            Path.Combine(versionDirectory, version.Id + ".json"),
-            JsonSerializer.Serialize(version, new JsonSerializerOptions { WriteIndented = true }),
-            ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        ExperienceFiles.Write(Path.Combine(versionDirectory, version.Id + ".json"), version);
 
         // 用户删过这个版本后重新下载安装：清掉「已从库中移除」墓碑，让它重新出现在游戏库。
         // 原版/整合包/首次向导经这里；Forge/NeoForge 由独立 Runner 落盘，见 DownloadViewModel.VersionInstall.cs 的统一清理。

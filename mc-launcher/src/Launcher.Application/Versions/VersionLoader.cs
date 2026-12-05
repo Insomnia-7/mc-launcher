@@ -54,6 +54,6 @@ public sealed class VersionLoader(IVersionMetaClient meta)
             if (fromDisk is not null) return fromDisk;
         }
 
-        return await meta.GetVersionAsync(versionId).ConfigureAwait(false);
+        return await meta.GetVersionAsync(versionId, ct).ConfigureAwait(false);
     }
 }

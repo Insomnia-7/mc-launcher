@@ -21,6 +21,14 @@ internal static class VersionInheritanceChecks
             var loader = new VersionLoader(fixture);
             var installer = new GameInstaller(fixture, fixture);
             var platform = PlatformContext.Current;
+            var natives = new Library { Name = "example:native:1", Natives = new() { ["windows"] = "win-${arch}" },
+                Downloads = new() { Classifiers = new() { ["win-64"] = new() { Path = "fixture/win64.jar", Url = "https://fixture.invalid/native" } } } };
+            var legacy = new VersionJson { Id = "legacy", Libraries = [natives] };
+            var win = new PlatformContext("windows","x86_64","10");
+            check("旧版原生库按平台位数安装并从相同路径启动",
+                InstallPlanner.Build(legacy,win).Entries.Single().RelativePath == Path.Combine("libraries","fixture","win64.jar") &&
+                ClassPathBuilder.Build(legacy,win,"libraries","client.jar").NativeJars.Single() == Path.Combine("libraries","fixture","win64.jar") &&
+                natives.NativeClassifier(win with { Arch = "x86" }) == "win-32", null);
             var libraries = Path.Combine(root, "libraries");
             const string vanilla = "1.20.1";
             const string fabric = "fabric-loader-0.16.0-1.20.1";
@@ -156,6 +164,8 @@ internal static class VersionInheritanceChecks
             }
 
             Store(new VersionJson { Id = "missing", InheritsFrom = "unknown" });
+            check("缺失本地元数据时仍可取消网络查询", await RejectAsync<OperationCanceledException>(() =>
+                loader.LoadAsync(root, "absent-canceled", new CancellationToken(true))), null);
             check("不存在的父版本通过模拟元数据报错", await RejectAsync<FileNotFoundException>(() => loader.LoadAsync(root, "missing")), null);
             Store(new VersionJson { Id = "cycle-a", InheritsFrom = "cycle-b" });
             Store(new VersionJson { Id = "cycle-b", InheritsFrom = "cycle-a" });
@@ -181,7 +191,7 @@ internal static class VersionInheritanceChecks
         public List<string> Written { get; } = new();
 
         public Task<VersionJson> GetVersionAsync(string versionId, CancellationToken ct = default) =>
-            Versions.TryGetValue(versionId, out var version) ? Task.FromResult(version) : throw new FileNotFoundException(versionId);
+            ct.IsCancellationRequested ? Task.FromCanceled<VersionJson>(ct) : Versions.TryGetValue(versionId, out var version) ? Task.FromResult(version) : throw new FileNotFoundException(versionId);
         public Task<VersionManifest> GetManifestAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AssetIndex> GetAssetIndexAsync(AssetIndexRef reference, CancellationToken ct = default) => throw new NotSupportedException();
 

@@ -22,6 +22,12 @@ public sealed record DownloadOptions(
     /// </summary>
     public TimeSpan EffectivePerFileTimeout => PerFileTimeout ?? TimeSpan.FromSeconds(120);
 
+    public TimeSpan TimeoutFor(DownloadEntry entry) =>
+        PerFileTimeout is null && entry.Kind == DownloadKind.ModpackFile && entry.Size > 0
+            ? EffectivePerFileTimeout + TimeSpan.FromSeconds(
+                Math.Min(TimeSpan.FromHours(12).TotalSeconds, entry.Size / (double)Math.Max(1, MinBytesPerSecond)))
+            : EffectivePerFileTimeout;
+
     /// <summary>
     /// 停滞窗口：连续这么久平均速率低于 <see cref="MinBytesPerSecond"/> 就放弃并重试。
     /// 国内到 cdn.modrinth.com / forgecdn 经常掉到几十 KB/s，光靠整文件超时会让用户干等两分钟。
@@ -157,7 +163,10 @@ public sealed class HttpDownloader(HttpClient http, DownloadOptions? options = n
         Launcher.Application.Operations.DurableExecution.TrackPartial(partPath);
         Exception? lastError = null;
         var url = entry.Url;
-        var switchedToFallback = false;
+        using var fallbacks = new[] { entry.FallbackUrl }.Concat(entry.AlternateUrls)
+            .OfType<string>().Where(candidate => !string.IsNullOrWhiteSpace(candidate) && candidate != entry.Url)
+            .Distinct(StringComparer.Ordinal).GetEnumerator();
+        var timeout = _options.TimeoutFor(entry);
 
         try
         {
@@ -183,15 +192,13 @@ public sealed class HttpDownloader(HttpClient http, DownloadOptions? options = n
                         else written = existing;
                     }
 
-                    // 上一次尝试失败且这条有备用地址（镜像改写前记下的官方 URL）→ 换回官方再试。
-                    // 只切一次，之后固定用官方：镜像 404 / 超时 / 限流都算，官方源不该被镜像连累。
-                    if (lastError is not null && !switchedToFallback && entry.FallbackUrl is { Length: > 0 })
+                    // 失败后先试原地址，再按整合包清单顺序试其余候选。
+                    if (lastError is not null && fallbacks.MoveNext())
                     {
-                        url = entry.FallbackUrl;
-                        switchedToFallback = true;
+                        url = fallbacks.Current;
                     }
 
-                    written = await FetchIntoAsync(url, partPath, written, ct).ConfigureAwait(false);
+                    written = await FetchIntoAsync(url, partPath, written, timeout, ct).ConfigureAwait(false);
 
                     var actualSize = new FileInfo(partPath).Length;
                     if (entry.Size > 0 && actualSize != entry.Size)
@@ -214,7 +221,7 @@ public sealed class HttpDownloader(HttpClient http, DownloadOptions? options = n
                 {
                     // 单文件超时（FetchInto 内部的 linked CTS 触发），不是用户取消 → 允许重试
                     lastError = new TimeoutException(
-                        $"单文件超过 {_options.EffectivePerFileTimeout.TotalSeconds:F0}s 未完成：{entry.Url}");
+                        $"单文件超过 {timeout.TotalSeconds:F0}s 未完成：{url}");
                     if (attempt < _options.MaxRetries)
                         await Task.Delay(TimeSpan.FromMilliseconds(300 * attempt), ct).ConfigureAwait(false);
                 }
@@ -269,11 +276,11 @@ public sealed class HttpDownloader(HttpClient http, DownloadOptions? options = n
         }
     }
 
-    private async Task<long> FetchIntoAsync(string url, string partPath, long alreadyHave, CancellationToken ct)
+    private async Task<long> FetchIntoAsync(string url, string partPath, long alreadyHave, TimeSpan timeout, CancellationToken ct)
     {
         // 整文件级别的超时：连接建立 + 传输全算进去，卡住就取消并交给重试
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(_options.EffectivePerFileTimeout);
+        timeoutCts.CancelAfter(timeout);
         var token = timeoutCts.Token;
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);

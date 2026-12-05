@@ -37,7 +37,7 @@ public static class ClassPathBuilder
             if (!RuleEvaluator.IsAllowed(lib.Rules, ctx)) continue;
 
             // 老式 natives：classifier jar 需要解压，不参与 classpath
-            if (lib.Natives is not null && lib.Natives.TryGetValue(ctx.OsName, out var classifier))
+            if (lib.NativeClassifier(ctx) is { } classifier)
             {
                 var nativesArtifact = lib.Downloads?.Classifiers?.GetValueOrDefault(classifier);
                 var relative = nativesArtifact?.Path ?? lib.MavenPath(classifier);

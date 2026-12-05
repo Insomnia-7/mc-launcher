@@ -26,6 +26,9 @@ public sealed class Library
     [JsonPropertyName("url")]
     public string? MavenBaseUrl { get; init; }
 
+    public string? NativeClassifier(PlatformContext platform) =>
+        Natives?.GetValueOrDefault(platform.OsName)?.Replace("${arch}", platform.Arch.Contains("64", StringComparison.Ordinal) ? "64" : "32");
+
     public string GroupId => Parts.Length > 0 ? Parts[0] : "";
     public string ArtifactId => Parts.Length > 1 ? Parts[1] : "";
     public string Version => Parts.Length > 2 ? Parts[2] : "";

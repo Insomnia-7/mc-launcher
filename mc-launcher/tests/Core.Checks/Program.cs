@@ -542,7 +542,7 @@ Console.WriteLine("== 11. 旧 account.json 迁移 ==");
             migrated.Accounts.Count == 1 && migrated.Accounts[0].Uuid == legacy.Uuid);
         Check("迁移后旧账号自动成为选中项", migrated.Selected?.Uuid == legacy.Uuid);
         Check("迁移后生成 accounts.json", File.Exists(AccountLibrary.PathFor(dir)));
-        Check("迁移不删旧文件", File.Exists(legacyPath));
+        Check("没有加密服务时兼容旧账号文件", File.Exists(legacyPath));
 
         // 旧文件被改写也不该再被读：否则每次启动都会盖掉用户后来的选择
         File.WriteAllText(legacyPath, JsonSerializer.Serialize(SampleAccount("44444444444444444444444444444444", "Delta")));
@@ -854,6 +854,11 @@ Console.WriteLine("== 15. 更新清单解析与版本比较 ==");
 
         var none = AccountLibrary.Load(dir);
         Check("不给 protector 读加密档也不抛", none.Accounts.Count == 0 && none.Selected is null);
+        var blocked = none.Copy();
+        blocked.AddOrUpdate(SampleAccount("22222222-2222-3222-8222-222222222222", "Bob"));
+        bool refused = false;
+        try { blocked.Save(dir, good); } catch (InvalidOperationException) { refused = true; }
+        Check("未解锁账号库的副本不能覆盖原账号", refused && File.ReadAllBytes(AccountLibrary.PathFor(dir)).SequenceEqual(bytes));
 
         var dir2 = NewTempDataDir("secret-plain");
         try
@@ -863,9 +868,11 @@ Console.WriteLine("== 15. 更新清单解析与版本比较 ==");
             plain.Save(dir2);
             Check("不给 protector 落盘是明文 JSON", Encoding.UTF8.GetString(File.ReadAllBytes(AccountLibrary.PathFor(dir2))).TrimStart().StartsWith('{'));
 
+            var legacy = Path.Combine(dir2, AccountLibrary.LegacyFileName);
+            File.WriteAllText(legacy, JsonSerializer.Serialize(plain.Selected));
             var migrated = AccountLibrary.Load(dir2, good);
             Check("加密读取器能读明文旧档", migrated.Accounts.Count == 1 && migrated.Selected?.Name == "Bob");
-            migrated.Save(dir2, good);
+            Check("加密账号库写入并验证后删除旧明文", !File.Exists(legacy));
             Check("迁移后写成密文", File.ReadAllBytes(AccountLibrary.PathFor(dir2))[0] == (byte)'M');
             Check("迁移后仍可读回", AccountLibrary.Load(dir2, good).Selected?.Name == "Bob");
         }
@@ -1216,7 +1223,7 @@ Console.WriteLine("== 21. 整合包导入回滚：只清理本次新建的目录
         Directory.CreateDirectory(Path.GetDirectoryName(library)!);
         await File.WriteAllTextAsync(library, "lib");
 
-        // 场景 A：Forge installer 把 versions/<id>/ 建了一半再失败 → 这个新版本目录必须回滚
+        // 场景 A：Forge 安装失败，由安装器清理自己的产物，导入器不猜测目录归属。
         const string forgeVersionId = "1.20.1-forge-47.4.18";
         var forgePack = new ModrinthPack
         {
@@ -1240,11 +1247,7 @@ Console.WriteLine("== 21. 整合包导入回滚：只清理本次新建的目录
 
         Check("回滚A：抛的是 ModpackImportFailedException", thrownA is ModpackImportFailedException, thrownA?.GetType().Name);
         Check("回滚A：原始异常保留在 InnerException", thrownA?.InnerException is InvalidOperationException, thrownA?.InnerException?.GetType().Name);
-        Check("回滚A：本次新建的版本目录已删除", !Directory.Exists(Path.Combine(root, "versions", forgeVersionId)));
-        Check("回滚A：报告里列出删掉了哪些目录",
-            thrownA is ModpackImportFailedException { RolledBack: true } rolledA
-            && rolledA.RemovedPaths.Any(p => p.Contains(forgeVersionId, StringComparison.OrdinalIgnoreCase)),
-            thrownA is ModpackImportFailedException ra ? string.Join(" | ", ra.RemovedPaths) : null);
+        Check("回滚A：导入器不删除安装器创建的共享版本目录", Directory.Exists(Path.Combine(root, "versions", forgeVersionId)));
         Check("回滚A：既有原版版本没被误删", File.Exists(vanillaJson));
         Check("回滚A：别的实例没被误删", Directory.Exists(keepInstance));
         Check("回滚A：共享 libraries 没被删", File.Exists(library));
@@ -1260,9 +1263,15 @@ Console.WriteLine("== 21. 整合包导入回滚：只清理本次新建的目录
         var installerB = BuildModpackInstaller(
             new FakeDownloader((_, _) => null), new ThrowingForgeInstaller(), new ThrowingNeoForgeInstaller());
 
+        var concurrentInstance = Path.Combine(root, "instances", "concurrent-install", "instance.json");
         var failingSource = new FakeModpackSource(
             plainPack,
-            (_, _, _) => Task.FromException<int>(new InvalidOperationException("模拟 overrides 解压失败")));
+            (_, _, _) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(concurrentInstance)!);
+                File.WriteAllText(concurrentInstance, "{}");
+                return Task.FromException<int>(new InvalidOperationException("模拟 overrides 解压失败"));
+            });
 
         Exception? thrownB = null;
         try { await installerB.ImportAsync(failingSource, root); }
@@ -1270,9 +1279,30 @@ Console.WriteLine("== 21. 整合包导入回滚：只清理本次新建的目录
 
         Check("回滚B：本次新建的实例目录已删除", !Directory.Exists(Path.Combine(root, "instances", "1.20.1")));
         Check("回滚B：原本就有的版本目录保留", File.Exists(vanillaJson));
+        Check("回滚B：保留导入期间其他操作创建的实例", File.Exists(concurrentInstance));
         Check("回滚B：异常信息点名真实原因",
             thrownB?.Message.Contains("overrides 解压失败", StringComparison.Ordinal) == true,
             thrownB?.Message.Split(Environment.NewLine)[0]);
+    }
+    finally { TryDelete(root); }
+}
+
+{
+    var root = NewTempTree("curseforge-required");
+    try
+    {
+        var path = Path.Combine(root, "pack.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+            writer.Write("""{"name":"Test","version":"1","manifestType":"minecraftModpack","manifestVersion":1,"minecraft":{"version":"1.20.1","modLoaders":[]},"files":[{"projectID":11,"fileID":12,"required":true},{"projectID":21,"fileID":22,"required":true}],"overrides":"overrides"}""");
+        var client = new StubCurseForgeClient { FallbackDownloadUrl = null,
+            Files = new() { [11] = [new CfFile { Id = 12, DownloadUrl = "https://cdn.example/mod.jar" }] } };
+        await using var source = new ZipModpackSourceFactory(client).Open(path);
+        string? failure = null;
+        try { await source.ResolveFilesAsync(); }
+        catch (InvalidOperationException ex) { failure = ex.Message; }
+        Check("CurseForge 部分必需文件无法解析时报告项目和文件编号",
+            failure?.Contains("21/22", StringComparison.Ordinal) == true, failure);
     }
     finally { TryDelete(root); }
 }
@@ -1818,6 +1848,27 @@ Console.WriteLine("== 28. 下载条目备用地址：镜像失败可按条切回
             && sink.LastEntries[2].FallbackUrl == "https://fallback.test/c.jar");
     Check("DownloadEntry 默认 FallbackUrl 为 null（旧调用点零改动）",
         new DownloadEntry("u", "p", 1, null, DownloadKind.Asset).FallbackUrl is null);
+
+    var entry = new ModpackFile("mods/test.jar", 2, Convert.ToHexString(SHA1.HashData("ok"u8)), null,
+        ["https://first.test/mod.jar", "https://second.test/mod.jar", "https://third.test/mod.jar"], true).ToDownloadEntry();
+    var requested = new List<string>();
+    using var http = new HttpClient(new StubHttpHandler(request =>
+    {
+        var host = request.RequestUri!.Host;
+        requested.Add(host);
+        return host == "third.test" ? "ok" : throw new HttpRequestException("fixture 404");
+    }));
+    var root = NewTempTree("pack-source-fallback");
+    try
+    {
+        await new HttpDownloader(http).DownloadAsync([entry], root);
+        Check("整合包按清单顺序尝试候选下载地址并校验结果",
+            requested.SequenceEqual(["first.test", "second.test", "third.test"]) &&
+            File.ReadAllText(Path.Combine(root, "mods", "test.jar")) == "ok");
+    }
+    finally { TryDelete(root); }
+    Check("大整合包文件有足够的慢速传输时间",
+        DownloadOptions.Default.TimeoutFor(entry with { Size = 275L * 1024 * 1024 }) > TimeSpan.FromHours(3));
 }
 
 Console.WriteLine("== 29. 更新账本：上游删掉的文件下次更新要清理 ==");
@@ -2451,6 +2502,7 @@ sealed class StubCurseForgeClient : ICurseForgeClient
 {
     public Dictionary<int,CfMod> Projects {get;init;}=[];
     public bool IsConfigured { get; init; } = true;
+    public string? FallbackDownloadUrl { get; init; } = "https://cdn.example/cf-resolved.jar";
 
     public Dictionary<int, IReadOnlyList<CfFile>> Files { get; init; } = [];
 
@@ -2473,7 +2525,7 @@ sealed class StubCurseForgeClient : ICurseForgeClient
         Task.FromResult(Files.TryGetValue(modId, out var files) ? files : (IReadOnlyList<CfFile>)[]);
 
     public Task<string?> GetDownloadUrlAsync(int modId, int fileId, CancellationToken ct = default) =>
-        Task.FromResult<string?>("https://cdn.example/cf-resolved.jar");
+        Task.FromResult(FallbackDownloadUrl);
 
     public CfUrlRef? ParseUrl(string url) => null;
 }

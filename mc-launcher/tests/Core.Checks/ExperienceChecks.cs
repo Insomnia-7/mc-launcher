@@ -68,6 +68,8 @@ internal static class ExperienceChecks
             new InstanceMetadata("测试",null,null,"Fabric","1.21.4",null,"test").Write(gameRoot,"test");
             var history=new InstanceSnapshots(Path.Combine(root,"data"),gameRoot,"test");var snapshot=await history.CaptureAsync("初始状态",true);
             File.Delete(Path.Combine(game,"mods","old.jar"));File.WriteAllText(Path.Combine(game,"mods","new.jar"),"new-mod");File.WriteAllText(Path.Combine(game,"config","config.txt"),"new-config");File.WriteAllText(Path.Combine(game,"saves","world","level.dat"),"new-world");
+            File.Move(Path.Combine(game,"config","config.txt"), Path.Combine(game,"config","temp.txt"));
+            File.Move(Path.Combine(game,"config","temp.txt"), Path.Combine(game,"config","CONFIG.txt"));
             await history.RestoreAsync(snapshot,SnapshotRestoreScope.Configuration);
             Check("配置恢复还原旧模组并移除后来新增文件",File.Exists(Path.Combine(game,"mods","old.jar"))&&!File.Exists(Path.Combine(game,"mods","new.jar"))&&File.ReadAllText(Path.Combine(game,"config","config.txt"))=="old-config");
             Check("默认恢复配置保留当前存档",File.ReadAllText(Path.Combine(game,"saves","world","level.dat"))=="new-world");

@@ -1,5 +1,8 @@
 using Launcher.Application.Mods;
+using Launcher.Application.Experience;
 using Launcher.Domain.Install;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Launcher.Application.Install;
 
@@ -10,6 +13,7 @@ internal sealed class ModpackImportStaging : IDisposable
     private readonly List<(string Target,string? Backup)> _changes=[];
     private readonly List<string> _createdDirectories=[];
     private bool _movedNewInstance, _complete;
+    public bool PreserveForRetry { get; set; }
     public string Root {get;}
     public string InstanceRoot {get;}
     public string GameDirectory=>Path.Combine(InstanceRoot,".minecraft");
@@ -43,6 +47,19 @@ internal sealed class ModpackImportStaging : IDisposable
             await using var target=LongPath.CreateFile(staged);
             await source.CopyToAsync(target,ct).ConfigureAwait(false);
         }
+    }
+
+    public void PrepareDownloads(IReadOnlyList<DownloadEntry> files)
+    {
+        if (Launcher.Application.Operations.DurableExecution.Current is null) return;
+        var manifestPath = Path.Combine(Root, "downloads.json");
+        var manifest = files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)
+            .Select(file => new { file.RelativePath, file.Size, file.Sha1, Source = file.Sha1 is null ? file.Url : null });
+        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(manifest)));
+        if (ExperienceFiles.Read<string>(manifestPath) == fingerprint) return;
+        ExperienceFiles.DeleteTree(GameDirectory, Root);
+        LongPath.EnsureDirectory(GameDirectory);
+        ExperienceFiles.Write(manifestPath, fingerprint);
     }
 
     public void CopyOriginIndex(string stagedDirectory)
@@ -131,7 +148,7 @@ internal sealed class ModpackImportStaging : IDisposable
         try {LongPath.DeleteDirectory(Root);}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) {CleanupFailures.Add(Root);}
     }
-    public void Dispose() {if(!_complete) Rollback();if(Launcher.Application.Operations.DurableExecution.Current?.Pausing!=true)Cleanup();}
+    public void Dispose() {if(!_complete) Rollback();if(!PreserveForRetry&&Launcher.Application.Operations.DurableExecution.Current?.Pausing!=true)Cleanup();}
 }
 
 public sealed class ModpackImportCanceledException(IReadOnlyList<string> remainingPaths,CancellationToken ct)

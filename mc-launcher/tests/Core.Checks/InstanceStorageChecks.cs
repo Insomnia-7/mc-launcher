@@ -55,6 +55,39 @@ internal static class InstanceStorageChecks
             var update=tasks.Add(new("fixture","重新导入",game,null,new()));await tasks.RunAsync(update.Id);
             Check("已有长路径实例也能更新而非只支持首次安装",tasks.List().Single(t=>t.Id==update.Id).State==DurableTaskState.Completed&&File.ReadAllText(Path.Combine(game,"instances",id,".minecraft","config","example.txt"))=="updated");
 
+            var retryTask = tasks.Add(new("fixture", "下载失败恢复", game, null, new()));
+            var retryPack = new ModrinthPack
+            {
+                Name = "下载恢复包", VersionId = "1", Dependencies = new Dictionary<string, string> { ["minecraft"] = "base" },
+                Files = [new("mods/a.jar", 2, null, null, ["https://fixture.test/a"], true),
+                         new("mods/b.jar", 2, null, null, ["https://fixture.test/b"], true)],
+            };
+            var attempts = 0;
+            var reused = false;
+            var download = new FakeDownloader((_, directory) =>
+            {
+                var existing = Path.Combine(directory, "mods", "a.jar");
+                if (++attempts == 1)
+                {
+                    Write(existing, "ok");
+                    throw new IOException("fixture download failed");
+                }
+                reused = File.Exists(existing);
+                Write(Path.Combine(directory, "mods", "b.jar"), "ok");
+                return null;
+            });
+            var meta = new StubVersionMeta();
+            var gameInstaller = new GameInstaller(download, meta);
+            var retryInstaller = new ModpackInstaller(gameInstaller, new LoaderInstaller(new StubLoaderMeta(), meta, gameInstaller),
+                new ThrowingForgeInstaller(), new ThrowingNeoForgeInstaller(), download);
+            tasks.Execute = async (_, _, ct) => await retryInstaller.ImportAsync(new FakeModpackSource(retryPack), game, ct: ct);
+            await tasks.RunAsync(retryTask.Id);
+            Check("导入下载故障进入可重试状态", tasks.List().Single(t => t.Id == retryTask.Id).State == DurableTaskState.Failed);
+            await tasks.RunAsync(retryTask.Id);
+            Check("重试复用同一清单已经下载的文件并成功清理暂存",
+                reused && tasks.List().Single(t => t.Id == retryTask.Id).State == DurableTaskState.Completed &&
+                !Directory.Exists(PersistentTasks.WorkspacePath(retryTask)));
+
             var cancel=tasks.Add(new("fixture","旧断点记录",game,null,new()));
             tasks.Execute=(_,_,ct)=>
             {
@@ -88,6 +121,10 @@ internal static class InstanceStorageChecks
             await tasks.RunAsync(recovery.Id);tasks.Cancel(recovery.Id);catalog.Clean("game-tasks");
             var recovered=new PersistentTasks(data).List().Single(t=>t.Id==recovery.Id);
             Check("回滚未完成的恢复资料不会被取消或缓存清理删除",File.Exists(recoveryFile)&&recovered.NeedsRecovery&&!recovered.CanCancel&&!recovered.CanResume&&!recovered.IsHistory);
+            File.SetLastWriteTimeUtc(recoveryFile!, DateTime.UtcNow.AddDays(-8));
+            File.WriteAllText(Path.Combine(data, "task-center", recovery.Id + ".json"), "{broken");
+            catalog.Clean("game-tasks");
+            Check("任务记录损坏时仍保留过期的恢复资料", File.Exists(recoveryFile));
             if(OperatingSystem.IsWindows())
             {
                 var locked=tasks.Add(new("fixture","完成后清理被占用",game,null,new()));FileStream? handle=null;

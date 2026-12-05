@@ -49,7 +49,7 @@ public sealed record ModpackImportReport(
 /// 只负责顺序和落盘位置，具体下载 / 安装细节都在各自组件里。
 /// <para>
 /// 三件事在这里收口，别的层不用管：
-/// ① 失败回滚（<see cref="ImportTransaction"/>）：只删本次新建的 <c>versions/</c>、<c>instances/</c> 子目录；
+/// ① 整合包文件先暂存，失败时仅回滚本次提交的实例文件。共享版本留给后续重试；
 /// ② 待补全清单：下载挂了也要告诉用户缺哪个文件、从哪下、多大；
 /// ③ 长路径：实例目录与文件校验统一走 <see cref="LongPath"/>。
 /// </para>
@@ -74,10 +74,6 @@ public sealed class ModpackInstaller(
         var minecraft = pack.MinecraftVersion
             ?? throw new InvalidOperationException($"整合包「{pack.Name}」没有声明 minecraft 依赖，无法确定游戏版本");
 
-        // 回滚凭据：开跑前记下 versions/ 与 instances/ 里已经有什么。
-        // 之后的失败一律只删「这段时间新出现的目录」，用户原来的版本与实例碰都不碰。
-        var transaction = ImportTransaction.Begin(gameRoot);
-
         // 下载失败时填这里的清单，最后随异常 / 报告一起交出去
         var missing = new List<MissingModpackFile>();
         ModpackImportStaging? staging=null;
@@ -89,6 +85,7 @@ public sealed class ModpackInstaller(
             var vanillaJson = Path.Combine(gameRoot, "versions", minecraft, minecraft + ".json");
             if (!File.Exists(vanillaJson))
             {
+                InstanceRegistry.RecordDependency(gameRoot, minecraft);
                 var stage = $"安装原版 {minecraft}";
                 progress?.Report(ModpackImportProgress.Of(stage, 0));
                 await gameInstaller
@@ -97,6 +94,8 @@ public sealed class ModpackInstaller(
             }
 
             // ② 加载器
+            var existingVersionIds = InstanceRegistry.Load(gameRoot).Instances.Select(item => item.VersionId)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var (loader, loaderVersion, instanceId) = await InstallLoaderAsync(minecraft, pack, gameRoot, progress, ct)
                 .ConfigureAwait(false);
 
@@ -107,6 +106,8 @@ public sealed class ModpackInstaller(
             // 现在版本目录归 loaderVersionId，实例目录单独分配：同一份包重复导入复用原实例，
             // 被别的包占用就排到 "<版本 id>-2"、"‑3"，versions/ 里仍然共用同一个加载器版本。
             var loaderVersionId = instanceId;
+            if (!loaderVersionId.Equals(minecraft, StringComparison.OrdinalIgnoreCase) && !existingVersionIds.Contains(loaderVersionId))
+                InstanceRegistry.RecordDependency(gameRoot, loaderVersionId);
             var registry = InstanceRegistry.LoadOrMigrate(gameRoot);
             var targetInstanceId = registry.AllocateInstanceId(
                 loaderVersionId, pack.Name, pack.VersionId, pack.SourceLabel);
@@ -120,10 +121,11 @@ public sealed class ModpackInstaller(
             var files = await source.ResolveFilesAsync(progress, ct).ConfigureAwait(false);
 
             var entries = files
-                .Where(f => f.ClientRequired && f.PrimaryUrl is not null)
-                .Select(f => new DownloadEntry(f.PrimaryUrl!, f.Path, f.FileSize, f.Sha1, DownloadKind.ModpackFile))
+                .Where(f => f.ClientRequired)
+                .Select(f => f.ToDownloadEntry())
                 .ToList();
 
+            staging.PrepareDownloads(entries);
             await staging.ReuseExistingAsync(entries,ct).ConfigureAwait(false);
             DownloadSummary? summary = null;
             if (entries.Count > 0)
@@ -142,6 +144,7 @@ public sealed class ModpackInstaller(
                 {
                     // 下载器只回一句「N 个文件失败」，不回是哪些。落盘后自己核一遍才知道缺什么。
                     missing.AddRange(FindMissing(entries, stagedDirectory));
+                    staging.PreserveForRetry = Launcher.Application.Operations.DurableExecution.Current is not null;
                     throw;
                 }
 
@@ -195,7 +198,6 @@ public sealed class ModpackInstaller(
             // 索引与 instance.json 同源：instance.json 是事实，index.json 只是"有哪些实例"的索引，
             // 丢了/写坏了下次 LoadOrMigrate 会按磁盘重建，界面不用再扫 versions/ 目录。
             registry.Register(targetInstanceId, loaderVersionId, metadata);
-            if(!loaderVersionId.Equals(minecraft,StringComparison.OrdinalIgnoreCase))InstanceRegistry.RecordDependency(gameRoot,minecraft);
             staging.Complete();
 
             if (missing.Count > 0)
@@ -226,9 +228,8 @@ public sealed class ModpackInstaller(
             // 用户按了取消：同样是「半成品状态」，回滚掉，然后把取消原样抛回去（界面按取消处理）
             staging?.Rollback();
             if(Launcher.Application.Operations.DurableExecution.Current?.Pausing!=true)staging?.Cleanup();
-            transaction.Rollback();
             var transferPaths=canceled.Data["CleanupPath"] is string path?new[]{path}:Array.Empty<string>();
-            var remaining=(staging?.CleanupFailures??[]).Concat(transaction.RemainingPaths).Concat(transferPaths).Distinct().ToArray();
+            var remaining=(staging?.CleanupFailures??[]).Concat(transferPaths).Distinct().ToArray();
             throw new ModpackImportCanceledException(remaining,ct);
         }
         catch (Exception ex)
@@ -240,8 +241,7 @@ public sealed class ModpackInstaller(
             }
 
             staging?.Rollback();
-            var removed = transaction.Rollback();
-            throw ModpackImportFailedException.From(pack.Name, ex, missing, removed);
+            throw ModpackImportFailedException.From(pack.Name, ex, missing, []);
         }
         finally {staging?.Dispose();}
     }

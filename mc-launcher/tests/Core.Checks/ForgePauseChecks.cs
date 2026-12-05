@@ -24,6 +24,9 @@ internal static class ForgePauseChecks
     public static int RunInstaller(string root)
     {
         var mode = File.ReadAllText(Mode(root));
+        if (mode == "prefetch" && !File.Exists(Path.Combine(root, "libraries", "test", "dependency.jar")))
+            return 2;
+        if (mode is "prefetch" or "prefetch-fail") mode = "complete";
         if (mode is "partial" or "complete" or "nonzero")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(root))!);
@@ -98,6 +101,29 @@ internal static class ForgePauseChecks
             check("已完成的有效 JSON 和补丁保留", manifest.SequenceEqual(File.ReadAllBytes(VersionJson(normal))) &&
                 File.ReadAllText(Patch(normal)) == "patch complete", null);
 
+            var prefetch = Path.Combine(root, "prefetch");
+            Directory.CreateDirectory(prefetch);
+            File.WriteAllText(Mode(prefetch), "prefetch");
+            // 真实事故现场：盘上躺着一个长度不对的旧依赖（accesstransformers 70982 B ≠ 77756 B），
+            // 预下载必须把它盖掉，而不是「文件在就跳过」。
+            var cachedDependency = Path.Combine(prefetch, "libraries", "test", "dependency.jar");
+            Directory.CreateDirectory(Path.GetDirectoryName(cachedDependency)!);
+            File.WriteAllText(cachedDependency, "bad");
+            check("Forge 安装进程启动前已下载带校验值的依赖",
+                await runner.InstallAsync(Game, Forge, prefetch) == Id && File.Exists(Patch(prefetch)), null);
+            check("盘上的坏依赖会被预下载覆盖",
+                File.Exists(cachedDependency) && File.ReadAllText(cachedDependency) == "fixture",
+                File.Exists(cachedDependency) ? new FileInfo(cachedDependency).Length + " B" : "文件不存在");
+
+            // 预下载失败只是优化没生效，installer 自己还能下 —— 不能把整个导入判死。
+            var prefetchFail = Path.Combine(root, "prefetch-fail");
+            Directory.CreateDirectory(prefetchFail);
+            File.WriteAllText(Mode(prefetchFail), "prefetch-fail");
+            check("预下载失败不阻断安装，交给安装器自己下",
+                await runner.InstallAsync(Game, Forge, prefetchFail) == Id
+                && File.Exists(VersionJson(prefetchFail))
+                && !File.Exists(Path.Combine(prefetchFail, "libraries", "test", "dependency.jar")), null);
+
             foreach (var isNeo in new[] { false, true })
             {
                 var prefix = isNeo ? "neo-" : "forge-";
@@ -154,7 +180,7 @@ internal static class ForgePauseChecks
         public async Task<DownloadSummary> DownloadAsync(IReadOnlyList<DownloadEntry> entries, string rootDirectory,
             IProgress<DownloadProgress>? progress, CancellationToken ct)
         {
-            var game = Path.GetFullPath(Path.Combine(rootDirectory, "..", ".."));
+            var game = File.Exists(Mode(rootDirectory)) ? rootDirectory : Path.GetFullPath(Path.Combine(rootDirectory, "..", ".."));
             if (File.ReadAllText(Mode(game)) == "download")
             {
                 File.WriteAllText(Ready(game), "ready");
@@ -168,10 +194,20 @@ internal static class ForgePauseChecks
                     using (var manifest = new StreamWriter(archive.CreateEntry("META-INF/MANIFEST.MF").Open()))
                         manifest.WriteLine("Manifest-Version: 1.0");
                     using var profile = new StreamWriter(archive.CreateEntry("install_profile.json").Open());
-                    profile.Write("{\"version\":\"" + VersionId(game) + "\"}");
+                    profile.Write(Path.GetFileName(game) is "prefetch" or "prefetch-fail"
+                        ? """{"libraries":[{"downloads":{"artifact":{"path":"test/dependency.jar","url":"https://maven.minecraftforge.net/test/dependency.jar","sha1":"0000000000000000000000000000000000000000","size":7}}}]}"""
+                        : "{\"version\":\"" + VersionId(game) + "\"}");
                 }
                 else
-                    File.WriteAllText(Path.Combine(rootDirectory, entry.RelativePath), "fixture");
+                {
+                    if (entry.Sha1 != new string('0', 40) || entry.Size != 7)
+                        throw new InvalidOperationException("fixture 下载未收到依赖校验值");
+                    if (Path.GetFileName(game) == "prefetch-fail")
+                        throw new IOException("fixture 预下载失败");
+                    var target = Path.Combine(rootDirectory, entry.RelativePath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.WriteAllText(target, "fixture");
+                }
             }
             return new(entries.Count, entries.Count, 0, 0, TimeSpan.Zero);
         }

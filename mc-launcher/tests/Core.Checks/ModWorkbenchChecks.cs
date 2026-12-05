@@ -97,6 +97,11 @@ internal static class ModWorkbenchChecks
                 var dir=ModChangePlans.ModsDirectory(conflictRoot,id);var old=await data.InstallOldAsync(conflictRoot,id,"shared","shared.jar","shared-1");File.Move(Path.Combine(dir,"shared.jar"),Path.Combine(dir,"shared.jar.disabled"));
                 var origins=ModSourceStore.Load(dir);origins["shared.jar.disabled"]=origins["shared.jar"];origins.Remove("shared.jar");await ModSourceStore.SaveAsync(dir,origins);
                 Check("启用模组依赖已停用前置时给出阻止提示",await Reject(()=>data.Plans.PrepareUpdatesAsync(conflictRoot,id,[a])));
+                var installs = new ModInstallService(data, data);
+                Task InstallBeta() => installs.InstallAsync(conflictRoot,id,Launcher.Domain.Content.DownloadCategory.Mod,"beta",versionId:"beta-3");
+                Check("新装模组拒绝停用的指定前置",await Reject(InstallBeta) && data.DownloadCalls==0);
+                File.Move(Path.Combine(dir,"shared.jar.disabled"),Path.Combine(dir,"shared.jar"));
+                Check("新装模组拒绝版本不符的必需前置",await Reject(InstallBeta) && data.DownloadCalls==0);
                 var cfOld=WorkbenchFixture.Jar("cfmod","1.0");await File.WriteAllBytesAsync(Path.Combine(dir,"cf-old.jar"),cfOld);
                 var cf=new ModUpdateCandidate("cfmod","cf-old.jar","1.0","2.0",true,null,null,"curseforge"){ProjectId="10",VersionId="101",CurrentSha1=WorkbenchFixture.Hash(cfOld)};
                 var cfPlan=await data.Plans.PrepareUpdatesAsync(conflictRoot,id,[cf]);Check("CurseForge 更新预览包含频道与更新日志",cfPlan.Changes[0].Channel=="release"&&cfPlan.Changes[0].Changelog.Contains("CurseForge"));

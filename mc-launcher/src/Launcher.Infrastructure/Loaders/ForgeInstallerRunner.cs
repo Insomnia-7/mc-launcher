@@ -3,7 +3,9 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Application.Install;
 using Launcher.Domain.Install;
+using Launcher.Domain.Versions;
 
 namespace Launcher.Infrastructure.Loaders;
 
@@ -64,8 +66,28 @@ public sealed class ForgeInstallerRunner(
         //     installer 全部命中本地缓存，45 秒左右就能跑完。
         await SeedInstallerInputsAsync(minecraftVersion, jarPath, gameRoot, progress, ct).ConfigureAwait(false);
 
+        // 预下载只是「绕开又慢又不稳的 forge maven」的优化，不是安装前提：installer 自己也会校验 sha1 并补下。
+        // 这里失败只降级成告警，否则镜像抽一次风就会把整个整合包导入判死。
+        string? prefetchFailure = null;
+        try
+        {
+            await DownloadInstallerLibrariesAsync(jarPath, gameRoot, forgeVersion, progress, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException &&
+                                   !Launcher.Application.Diagnostics.DiskErrors.IsDiskFull(ex))
+        {
+            var detail = ex is AggregateException aggregate
+                ? $"{aggregate.InnerExceptions.Count} 个文件失败：{aggregate.InnerExceptions[0].Message}"
+                : ex.Message;
+            detail = detail.ReplaceLineEndings("；");
+            prefetchFailure = detail.Length > 200 ? detail[..200] + "…" : detail;
+            progress?.Report(ModpackImportProgress.Of($"安装 Forge {forgeVersion}", 0,
+                $"依赖预下载失败，交给官方安装器自行下载：{prefetchFailure}"));
+        }
+
         // ③ 跑 installer
-        progress?.Report(ModpackImportProgress.Of($"安装 Forge {forgeVersion}", 0, $"java {java.MajorVersion} · {java.ExecutablePath}"));
+        progress?.Report(ModpackImportProgress.Of($"安装 Forge {forgeVersion}", 0,
+            $"官方安装器正在处理补丁和剩余依赖 · Java {java.MajorVersion}"));
         ct.ThrowIfCancellationRequested();
 
         var output = new StringBuilder();
@@ -112,7 +134,11 @@ public sealed class ForgeInstallerRunner(
         {
             TryKill(process);
             InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
-            throw new TimeoutException($"Forge installer 超过 {(installTimeout ?? DefaultTimeout).TotalMinutes:F0} 分钟未结束，已终止");
+            string tail;
+            lock (output) tail = Tail(output.ToString(), 12);
+            throw new TimeoutException(
+                $"Forge installer 超过 {(installTimeout ?? DefaultTimeout).TotalMinutes:F0} 分钟未结束，已终止"
+                + Environment.NewLine + tail);
         }
 
         catch (OperationCanceledException)
@@ -127,11 +153,54 @@ public sealed class ForgeInstallerRunner(
             InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             var tail = Tail(output.ToString(), 20);
             throw new InvalidOperationException(
-                $"Forge installer 失败（exit {process.ExitCode}）" + Environment.NewLine + tail);
+                $"Forge installer 失败（exit {process.ExitCode}）"
+                + (prefetchFailure is null ? string.Empty : Environment.NewLine + "预下载同样没成功：" + prefetchFailure)
+                + Environment.NewLine + tail);
         }
 
         progress?.Report(ModpackImportProgress.Of($"Forge {forgeVersion} 安装完成", 100, versionId));
         return versionId;
+    }
+
+    private async Task DownloadInstallerLibrariesAsync(string jarPath, string gameRoot, string forgeVersion,
+        IProgress<ModpackImportProgress>? progress, CancellationToken ct)
+    {
+        var entries = new Dictionary<string, DownloadEntry>(StringComparer.OrdinalIgnoreCase);
+        using (var archive = ZipFile.OpenRead(jarPath))
+        {
+            foreach (var name in new[] { "install_profile.json", "version.json" })
+            {
+                if (archive.GetEntry(name) is not { } entry) continue;
+                using var stream = entry.Open();
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+                if (!document.RootElement.TryGetProperty("libraries", out var libraries) ||
+                    libraries.ValueKind != JsonValueKind.Array) continue;
+                foreach (var library in libraries.EnumerateArray())
+                {
+                    var artifact = library.Deserialize<Library>()?.Downloads?.Artifact;
+                    // Forge 自带或由处理器生成的库没有下载地址，仍交给官方安装器处理。
+                    if (artifact is not { Path.Length: > 0, Sha1.Length: 40 } ||
+                        !Uri.TryCreate(artifact.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
+                        continue;
+                    if (Path.IsPathRooted(artifact.Path))
+                        throw new InvalidDataException($"Forge 依赖路径必须是相对路径：{artifact.Path}");
+                    var path = LongPath.Combine("libraries", artifact.Path);
+                    entries.TryAdd(path, new DownloadEntry(artifact.Url, path, artifact.Size, artifact.Sha1, DownloadKind.Library));
+                }
+            }
+        }
+
+        if (entries.Count == 0) return;
+        var stage = $"下载 Forge {forgeVersion} 依赖";
+        progress?.Report(ModpackImportProgress.Of(stage, 0, $"{entries.Count} 个文件"));
+        await downloader.DownloadAsync(entries.Values.ToArray(), gameRoot,
+            progress is null ? null : new LibraryProgress(progress, stage), ct).ConfigureAwait(false);
+    }
+
+    private sealed class LibraryProgress(IProgress<ModpackImportProgress> progress, string stage) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value) => progress.Report(ModpackImportProgress.Of(stage, value.Percent,
+            $"{value.CompletedFiles}/{value.TotalFiles} · {value.CurrentFile}"));
     }
 
     /// <summary>
@@ -175,12 +244,22 @@ public sealed class ForgeInstallerRunner(
             "libraries", "net", "minecraft", "client", mavenVersion,
             $"client-{mavenVersion}-mappings.txt");
 
-        await downloader.DownloadAsync(
-                [new DownloadEntry(mappings.Value.Url, relative, mappings.Value.Size, mappings.Value.Sha1, DownloadKind.Library)],
-                gameRoot,
-                null,
-                ct)
-            .ConfigureAwait(false);
+        // 同样是优化项：拿不到 mappings 就让 installer 自己去官方源拉，别把导入挡在这里。
+        try
+        {
+            await downloader.DownloadAsync(
+                    [new DownloadEntry(mappings.Value.Url, relative, mappings.Value.Size, mappings.Value.Sha1, DownloadKind.Library)],
+                    gameRoot,
+                    null,
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException &&
+                                   !Launcher.Application.Diagnostics.DiskErrors.IsDiskFull(ex))
+        {
+            progress?.Report(ModpackImportProgress.Of("准备 Forge 安装输入", 0,
+                "client mappings 下载失败，交给安装器自行处理"));
+        }
     }
 
     /// <summary>installer 的 <c>install_profile.json</c> 里 MOJMAPS 写着 client 的 maven 版本。</summary>
