@@ -39,7 +39,8 @@ public sealed partial class MainWindow
         if(!MotionPreferences.Enabled||_model?.ShellPage!="home")return;
         var step=MotionTokens.StartupStaggerMs;
         _startupParts.AddRange([new(WindowHeader,0,0,-12),new(SidebarBrandHost,step,-72),new(SidebarBottomText,step,-72),new(StatusBar,0,0,8),new(NavSelection,2*step,Move:false),new(NavIndicator,2*step,Move:false)]);
-        var names=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+        var names=new[]{"HomeNav","LibraryNav","RustNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+        if(!_model.IsHorizonAvailable)names=names.Where(name=>name!="RustNav").ToArray();
         for(var i=0;i<names.Length;i++)_startupParts.Add(new(this.FindControl<Button>(names[i])!,2*step+i*step,-72));
         var cards=new[]{"HomeHeroBanner","HomeQuickLaunchCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
         for(var i=0;i<cards.Length;i++)_startupParts.Add(new(_home.FindControl<Border>(cards[i])!,2*step+i*step,90));

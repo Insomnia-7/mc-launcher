@@ -64,6 +64,7 @@ public sealed partial class MainViewModel
     [RelayCommand] private async Task MoveLauncherDataAsync()
     {
         if (!CanRunTool() || DataRestartRequired) return;
+        if (BlocksHorizonDataMove()) return;
         lock (_running) if (_running.Count > 0) { DataMoveHint = "请先关闭正在运行的游戏。"; return; }
         if (Environment.GetEnvironmentVariable("MCLAUNCHER_HOME") is { Length: > 0 })
         { DataMoveHint = "当前数据位置由 MCLAUNCHER_HOME 指定，请通过原启动方式修改该设置。"; return; }
@@ -76,6 +77,7 @@ public sealed partial class MainViewModel
     private async Task MoveDataCoreAsync(string folder)
     {
         if (!CanRunTool() || _tasks.List().Any(t => t.CanResume || t.CanPause || t.CanCancel)) return;
+        if (BlocksHorizonDataMove()) return;
         lock (_running) if (_running.Count > 0) return;
         using var cts = _locationCopyCts = new(); IsBusy = true; IsToolBusy = true;
         try
@@ -92,6 +94,12 @@ public sealed partial class MainViewModel
         catch (OperationCanceledException) { DataMoveHint = "迁移已取消，临时副本已清理，当前位置不变。"; }
         catch (Exception ex) { DataMoveHint = "迁移未切换位置：" + ex.Message; }
         finally { IsToolBusy = false; IsBusy = DataRestartRequired; _locationCopyCts = null; }
+    }
+    private bool BlocksHorizonDataMove()
+    {
+        if (!Directory.Exists(Path.Combine(AppPaths.DataDirectory, "horizon"))) return false;
+        DataMoveHint = "检测到旧版 Horizon 数据。为保留已有构建、实例与存档，当前版本暂停迁移这份启动器数据。";
+        return true;
     }
     [RelayCommand] private void RestartForDataMove()
     {

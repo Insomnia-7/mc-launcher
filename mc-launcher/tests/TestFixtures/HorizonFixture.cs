@@ -14,7 +14,7 @@ internal static class HorizonFixture
         if(args.Contains("--launch-api"))
         {
             string[] options=["--resources","--game-dir","--home","--session-stdin","--prepare","--check","--output","--complete","--progress","--minecraft-dir","--server-jar","--java-home"];
-            Console.WriteLine(JsonSerializer.Serialize(new {launch_api=mode=="api"?"9.0.0":"0.1.0",horizon="fixture",minecraft="26.3",java_major=25,options=options.Where(x=>mode!="option"||x!="--session-stdin").Select(name=>new{name})}));return 0;
+            Console.WriteLine(JsonSerializer.Serialize(new {launch_api=mode=="api"?"9.0.0":"0.1.0",horizon="fixture",minecraft="26.3",java_major=25,content=new{mod=new{api=new[]{"0.2","0.3"}},index=new{schema=1},modpack=new{format=1},resourcepack=new{format=new[]{97,1}},datapack=new{format=new[]{121,0}},shader=new{schema=1,api=new[]{"0.1"}}},options=options.Where(x=>mode!="option"||x!="--session-stdin").Select(name=>new{name})}));return 0;
         }
         if(args.Contains("--check"))
         {

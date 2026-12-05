@@ -6,24 +6,42 @@ namespace Launcher.Domain.Versions;
 /// </summary>
 public static class VersionMerger
 {
-    public static VersionJson Merge(VersionJson child, VersionJson parent) => new()
+    public static VersionJson Merge(VersionJson child, VersionJson parent)
     {
-        Id = child.Id,
-        Type = child.Type ?? parent.Type,
-        MainClass = child.MainClass ?? parent.MainClass,
-        InheritsFrom = null,
-        Assets = child.Assets ?? parent.Assets,
-        AssetIndex = child.AssetIndex ?? parent.AssetIndex,
-        Downloads = parent.Downloads,                                   // client.jar 永远来自父版本
-        JavaVersion = child.JavaVersion ?? parent.JavaVersion,
-        Libraries = MergeLibraries(parent.Libraries, child.Libraries),
-        Arguments = MergeArguments(parent.Arguments, child.Arguments),
-        MinecraftArguments = child.MinecraftArguments ?? parent.MinecraftArguments,
-        ComplianceLevel = child.ComplianceLevel ?? parent.ComplianceLevel,
-        ReleaseTime = child.ReleaseTime ?? parent.ReleaseTime,
-        Time = child.Time ?? parent.Time,
-        LauncherParentId = child.LauncherParentId ?? parent.Id,
-    };
+        var parentSource = parent.LauncherParentId ?? parent.Id;
+        var source = child.LauncherParentId ?? parentSource;
+
+        // A different explicit source needs its own client descriptor. The parent's
+        // descriptor must never be used to repair that source's local JAR.
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var downloads = string.Equals(source, parentSource, pathComparison)
+            ? parent.Downloads
+            : new VersionDownloads
+            {
+                Client = child.Downloads?.Client,
+                ClientMappings = child.Downloads?.ClientMappings,
+                Server = child.Downloads?.Server ?? parent.Downloads?.Server,
+            };
+
+        return new()
+        {
+            Id = child.Id,
+            Type = child.Type ?? parent.Type,
+            MainClass = child.MainClass ?? parent.MainClass,
+            InheritsFrom = null,
+            Assets = child.Assets ?? parent.Assets,
+            AssetIndex = child.AssetIndex ?? parent.AssetIndex,
+            Downloads = downloads,
+            JavaVersion = child.JavaVersion ?? parent.JavaVersion,
+            Libraries = MergeLibraries(parent.Libraries, child.Libraries),
+            Arguments = MergeArguments(parent.Arguments, child.Arguments),
+            MinecraftArguments = child.MinecraftArguments ?? parent.MinecraftArguments,
+            ComplianceLevel = child.ComplianceLevel ?? parent.ComplianceLevel,
+            ReleaseTime = child.ReleaseTime ?? parent.ReleaseTime,
+            Time = child.Time ?? parent.Time,
+            LauncherParentId = source,
+        };
+    }
 
     /// <summary>
     /// 按 group:artifact[:classifier] 去重，子版本同坐标的库直接顶掉父版本。

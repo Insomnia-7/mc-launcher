@@ -19,7 +19,7 @@ internal static class LibraryStorageUiChecks
         var info=window.GetVisualDescendants().OfType<TextBlock>().First(t=>t.Classes.Contains("page-title")&&t.IsEffectivelyVisible);
         FontManager.Current.TryGetGlyphTypeface(new Typeface(info.FontFamily),out var glyph);
         File.WriteAllText(Path.Combine(root,"font-info.txt"),$"Family={info.FontFamily}; resolved={glyph?.FamilyName}; size={info.FontSize}; scaling={window.RenderScaling}");
-        check("侧栏实例计数不再称为世界",model.InstanceCountText.Contains("游戏实例"));
+        check("侧栏显示 Java 与 Rust 实例总数",model.InstanceCountText==$"{model.Instances.Count+model.HorizonInstances.Count} 个实例");
         Wait(model.OpenStorageSettingsCommand.ExecuteAsync(null));
         check("存储页展示游戏和启动器数据真实位置",model.LocationSummary.Contains(model.GameRoot) && model.LocationSummary.Contains(model.DataRootPath));
         check("所有分类都有实际路径", model.StorageAreas.Count>0 && model.StorageAreas.All(a=>Path.IsPathFullyQualified(a.Path)));

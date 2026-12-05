@@ -69,7 +69,7 @@ public sealed partial class DownloadViewModel
     public ObservableCollection<ResourceSortOption> SortOptions { get; } =
     [ new(ResourceSort.Relevance, "相关度"), new(ResourceSort.Downloads, "下载量最大"),
       new(ResourceSort.Popularity, "热度最高"), new(ResourceSort.Updated, "最近更新"), new(ResourceSort.Newest, "最新发布") ];
-    [ObservableProperty] private string _gameVersionFilter = "全部";
+    [ObservableProperty] private string _gameVersionFilter = "";
     [ObservableProperty] private string _loaderFilter = "全部";
     [ObservableProperty] private ResourceTag? _selectedTag;
     [ObservableProperty] private ResourceSortOption? _selectedSort = new(ResourceSort.Popularity, "热度最高");
@@ -93,7 +93,9 @@ public sealed partial class DownloadViewModel
         _nextOffset=0;_hasMoreResults=false;_loadMoreFailed=false;
         if (_searching) _runningCts?.Cancel();
         _taxonomyKey = null;
-        ResourceTags.Clear(); ResourceTags.Add(new("", "全部")); SelectedTag = ResourceTags[0];
+        _updatingTaxonomy = true;
+        try { ResourceTags.Clear(); ResourceTags.Add(new("", "全部")); SelectedTag = ResourceTags[0]; }
+        finally { _updatingTaxonomy = false; }
         Results.Clear(); SelectedResult = null; TotalResults = 0; PageNumber = 1; _lastRequest = null; _installRequest = null;
         OnPropertyChanged(nameof(ShowsLoaderFilter)); OnPropertyChanged(nameof(SortHint));
     }
@@ -103,7 +105,9 @@ public sealed partial class DownloadViewModel
     partial void OnSelectedSortChanged(ResourceSortOption? value) => ClearSearchResults();
     partial void OnSelectedTagChanged(ResourceTag? oldValue, ResourceTag? newValue)
     {
-        if (!_updatingTaxonomy && FilterValue(oldValue?.Id) != FilterValue(newValue?.Id)) ClearSearchResults();
+        if (_updatingTaxonomy || newValue is null || FilterValue(oldValue?.Id) == FilterValue(newValue.Id)) return;
+        ClearSearchResults();
+        if (_autoLoadEnabled && IsSearchMode) _ = BrowseAsync();
     }
     private void ClearSearchResults()
     {
@@ -146,8 +150,12 @@ public sealed partial class DownloadViewModel
     [RelayCommand(CanExecute = nameof(CanSearch))]
     private async Task ResetFiltersAsync()
     {
-        Query = ""; GameVersionFilter = "全部"; LoaderFilter = "全部"; SelectedTag = ResourceTags.FirstOrDefault();
+        Query = ""; GameVersionFilter = ""; LoaderFilter = "全部";
         SelectedSort = SortOptions.Single(s => s.Value == ResourceSort.Popularity);
+        _updatingTaxonomy = true;
+        try { SelectedTag = ResourceTags.FirstOrDefault(); }
+        finally { _updatingTaxonomy = false; }
+        ClearSearchResults();
         PageNumber = 1; await BrowseAsync();
     }
     /// <summary>单次检索的上限时长：超过就当作超时，避免界面一直停在「正在搜索」。</summary>
@@ -269,7 +277,7 @@ public sealed partial class DownloadViewModel
                 var tags = source == CurseForgeSource ? await _curseForge.GetCategoriesAsync(category, ct) : await _modrinth.GetCategoriesAsync(category, ct);
                 ct.ThrowIfCancellationRequested();
                 if (generation != _browserGeneration || SelectedSource != source || SelectedCategory?.Category != category) return;
-                var selected = SelectedTag?.Id;
+                var selected = SelectedTag;
                 // ComboBox temporarily writes null when its selected item is removed. This is
                 // metadata refresh, not a user filter edit; it must not cancel/clear the search.
                 _updatingTaxonomy = true;
@@ -277,7 +285,13 @@ public sealed partial class DownloadViewModel
                 {
                     ResourceTags.Clear(); ResourceTags.Add(new("", "全部"));
                     foreach (var tag in tags) ResourceTags.Add(tag);
-                    SelectedTag = ResourceTags.FirstOrDefault(t => t.Id == selected) ?? ResourceTags[0];
+                    var matchingTag = ResourceTags.FirstOrDefault(t => t.Id == selected?.Id);
+                    if (matchingTag is null && selected is { Id.Length: > 0 })
+                    {
+                        ResourceTags.Add(selected);
+                        matchingTag = selected;
+                    }
+                    SelectedTag = matchingTag ?? ResourceTags[0];
                 }
                 finally { _updatingTaxonomy = false; }
                 _taxonomyKey = key;

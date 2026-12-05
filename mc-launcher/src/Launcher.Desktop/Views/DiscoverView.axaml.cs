@@ -13,7 +13,7 @@ public sealed partial class DiscoverView : UserControl
         CategoryTabs.LayoutUpdated+=(_,_)=>CategoryHighlight.Follow(CategoryTabs);
         DataContextChanged+=(_,_)=>{BindCategorySelection();UpdateCatalogLayout();};
         AttachedToVisualTree+=(_,_)=>BindCategorySelection();
-        DetachedFromVisualTree+=(_,_)=>{if(_categoryModel is not null)_categoryModel.PropertyChanged-=CategoryChanged;_categoryModel=null;_resultFade?.Cancel();};
+        DetachedFromVisualTree+=(_,_)=>{if(_categoryModel is not null)_categoryModel.PropertyChanged-=CategoryChanged;_categoryModel=null;};
         ResourceResultsScroll.ScrollChanged+=(_,e)=> {if(e.OffsetDelta.Y>0) TryLoadMore();};
         ResourceResultsScroll.AddHandler(PointerWheelChangedEvent,(_,e)=>
         {if(e.Delta.Y<0) Dispatcher.UIThread.Post(TryLoadMore);},RoutingStrategies.Bubble,true);
@@ -25,7 +25,6 @@ public sealed partial class DiscoverView : UserControl
         _categoryModel=(DataContext as MainViewModel)?.Download;
         if(_categoryModel is not null)_categoryModel.PropertyChanged+=CategoryChanged;
     }
-    private CancellationTokenSource? _resultFade;
     private void CategoryChanged(object? sender,System.ComponentModel.PropertyChangedEventArgs e)
     {
         if(e.PropertyName==nameof(DownloadViewModel.ShowsBrowseControls)) UpdateCatalogLayout();

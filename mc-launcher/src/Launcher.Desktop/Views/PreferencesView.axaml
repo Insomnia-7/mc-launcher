@@ -22,43 +22,16 @@
         <Grid Grid.Column="1">
           <ScrollViewer IsVisible="{Binding IsAppearanceSettings}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
             <StackPanel Spacing="16">
-              <StackPanel Spacing="8">
-                <TextBlock Text="主题模式" FontWeight="SemiBold" />
-                <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="4">
-                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
-                    <Button x:Name="ThemeModeDarkButton" Classes="nav" Classes.active="{Binding IsDarkModeSelected}" Command="{Binding SelectThemeModeCommand}" CommandParameter="dark" Content="深色模式" HorizontalContentAlignment="Center" />
-                    <Button x:Name="ThemeModeLightButton" Grid.Column="1" Classes="nav" Classes.active="{Binding IsLightModeSelected}" Command="{Binding SelectThemeModeCommand}" CommandParameter="light" Content="浅色模式" HorizontalContentAlignment="Center" />
-                    <Button x:Name="ThemeModeSystemButton" Grid.Column="2" Classes="nav" Classes.active="{Binding IsSystemModeSelected}" Command="{Binding SelectThemeModeCommand}" CommandParameter="system" Content="跟随系统" HorizontalContentAlignment="Center" />
-                  </Grid>
-                </Border>
-              </StackPanel>
-              <ListBox x:Name="ThemeList" ItemsSource="{Binding ThemeChoices}" SelectedItem="{Binding SelectedTheme}" MaxHeight="230">
-                <ListBox.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel />
-                  </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ThemeChoice">
-                    <StackPanel Width="128" Spacing="8">
-                      <Border CornerRadius="12" Height="46" Background="{Binding Swatch}" BorderBrush="{Binding Accent}" BorderThickness="1">
-                        <Border Width="28" Height="6" CornerRadius="3" Background="{Binding Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" />
-                    </StackPanel>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
               <Grid ColumnDefinitions="*,12,*">
                 <Button Command="{Binding ImportWallpaperCommand}" AutomationProperties.Name="导入壁纸">
-                  <icons:IconLabel Icon="ActionImport" Text="导入主页图片" Foreground="{Binding $parent[Button].Foreground}" />
+                  <icons:IconLabel Icon="ActionImport" Text="导入全局壁纸" Foreground="{Binding $parent[Button].Foreground}" />
                 </Button>
                 <Button Grid.Column="2" Command="{Binding RemoveWallpaperCommand}" AutomationProperties.Name="恢复主题背景">
                   <icons:IconLabel Icon="ActionRefresh" Text="恢复默认插图" Foreground="{Binding $parent[Button].Foreground}" />
                 </Button>
               </Grid>
               <StackPanel Spacing="6">
-                <TextBlock Text="主页图片显示强度" Classes="muted" />
+                <TextBlock Text="自定义壁纸显示强度" Classes="muted" />
                 <Slider Value="{Binding WallpaperOpacity}" Minimum="0" Maximum="0.85" IsEnabled="{Binding CanEditAppearance}" />
               </StackPanel>
               <StackPanel Spacing="7">
@@ -75,6 +48,7 @@
             <StackPanel Spacing="16">
               <TextBlock Text="方隅" FontSize="24" FontWeight="SemiBold" />
               <TextBlock Text="{Binding LauncherCurrentVersion, StringFormat='当前版本：{0}'}" Classes="muted" />
+              <Expander Header="第三方组件许可"><TextBlock Text="{Binding ThirdPartyNotices}" TextWrapping="Wrap" Classes="label"/></Expander>
               <CheckBox x:Name="AutomaticLauncherUpdateToggle" Content="启动后在后台检查更新" IsChecked="{Binding AutomaticLauncherUpdates}" />
               <TextBlock Text="只在首屏显示后检查；发现新版会提示，由你确认后下载安装。" Classes="muted" TextWrapping="Wrap" />
               <Border Background="{DynamicResource FieldBrush}" CornerRadius="14" Padding="18">

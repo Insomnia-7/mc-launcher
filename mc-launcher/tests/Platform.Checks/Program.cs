@@ -21,11 +21,28 @@ if(args.FirstOrDefault()=="--fixture-updater")
 }
 if(args.FirstOrDefault()=="--fixture-ready")
 {
-    for(var i=0;i<100;i++){SingleFileUpdate.AcknowledgeStartup(args[1]);if(File.ReadAllText(Path.Combine(args[1],"update/launcher-update-result.json")).Contains("completed"))return 0;await Task.Delay(50);}return 2;
+    SingleFileUpdate.AcknowledgeStartup(args[1]);
+    return File.ReadAllText(Path.Combine(args[1],"update/launcher-update-result.json")).Contains("completed") ? 0 : 2;
 }
 var root=Path.GetFullPath(args.FirstOrDefault(a=>!a.StartsWith("--"))??Path.Combine(Path.GetTempPath(),"fangyu-platform-"+Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(root);var passed=0;
 void Check(string name,bool condition){if(!condition)throw new Exception(name);passed++;Console.WriteLine("PASS "+name);}
+var handshakeData = Path.Combine(root, "startup-handshake");
+var handshakePath = Path.Combine(handshakeData, "update", "launcher-update-result.json");
+Launcher.Application.Experience.ExperienceFiles.Write(handshakePath,
+    new LauncherUpdateResult("restarting", "fixture", "", DateTimeOffset.UtcNow, StartupId: "fixture-id"));
+var originalStartupId = Environment.GetEnvironmentVariable("FANGYU_UPDATE_STARTUP_ID");
+try
+{
+    Environment.SetEnvironmentVariable("FANGYU_UPDATE_STARTUP_ID", "other-id");
+    SingleFileUpdate.AcknowledgeStartup(handshakeData);
+    Check("不匹配的进程不能确认更新", Launcher.Application.Experience.ExperienceFiles.Read<LauncherUpdateResult>(handshakePath)?.State == "restarting");
+    Environment.SetEnvironmentVariable("FANGYU_UPDATE_STARTUP_ID", "fixture-id");
+    SingleFileUpdate.AcknowledgeStartup(handshakeData);
+    Check("新进程无需等待更新器写入 PID 即可确认", Launcher.Application.Experience.ExperienceFiles.Read<LauncherUpdateResult>(handshakePath)
+        is { State: "completed", RestartPid: var pid } && pid == Environment.ProcessId);
+}
+finally { Environment.SetEnvironmentVariable("FANGYU_UPDATE_STARTUP_ID", originalStartupId); }
 async Task<bool> Reject(Func<Task> action){try{await action();return false;}catch(Exception ex) when(ex is IOException or UpdateManifestException or InvalidOperationException or CryptographicException or OperationCanceledException){return true;}}
 var key=RandomNumberGenerator.GetBytes(32);var protector=new SystemKeySecretProtector(_=>key.ToArray(),"test");
 var cipher=protector.Protect("test-refresh-token");

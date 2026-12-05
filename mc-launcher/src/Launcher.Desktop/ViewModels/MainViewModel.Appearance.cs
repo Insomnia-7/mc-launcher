@@ -61,7 +61,7 @@ public sealed partial class MainViewModel
     [ObservableProperty] private ThemeChoice? _selectedTheme;
     [ObservableProperty] private ThemeMode _currentThemeMode = ThemeMode.Dark;
     [ObservableProperty] private bool _isAppearanceOpen;
-    [ObservableProperty] private string _appearanceHint = "支持深色、浅色与跟随系统三种模式，切换即时生效。";
+    [ObservableProperty] private string _appearanceHint = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCustomWallpaper))]
     private BitmapSource? _wallpaperImage;
@@ -109,61 +109,19 @@ public sealed partial class MainViewModel
         _appearance.SystemThemeChanged += OnSystemThemeChanged;
         InitializeDesktopShell();
 
-        var settingsPath = AppearanceStore.SettingsPath(AppPaths.DataDirectory);
-        var hasSavedFile = File.Exists(settingsPath);
         _appearanceSettings = _appearance.Read();
-
         foreach (var preset in DesktopThemes.Choices)
             ThemeChoices.Add(new(preset.Id, preset.Definition));
-
-        var migrated = false;
-        ThemeMode resolvedMode;
-        if (!hasSavedFile)
-        {
-            resolvedMode = ThemeMode.Dark;
-            _appearanceSettings = _appearanceSettings with { ThemeId = DesktopThemes.DarkId, ThemeMode = "dark", CustomTheme = null };
-        }
-        else if (_appearanceSettings.ThemeMode is "dark" or "light" or "system")
-        {
-            resolvedMode = _appearanceSettings.ThemeMode switch
-            {
-                "light" => ThemeMode.Light,
-                "system" => ThemeMode.System,
-                _ => ThemeMode.Dark
-            };
-            if (_appearanceSettings.CustomTheme is not null)
-            {
-                _appearanceSettings = _appearanceSettings with { CustomTheme = null };
-                migrated = true;
-            }
-        }
-        else
-        {
-            // Legacy config ("themeMode": "auto"): preserve "glacier" -> Light, "aurora" -> Dark, migrate legacy custom/other to Dark.
-            if (_appearanceSettings.ThemeId == DesktopThemes.LightId && _appearanceSettings.CustomTheme is null)
-            {
-                resolvedMode = ThemeMode.Light;
-                _appearanceSettings = _appearanceSettings with { ThemeMode = "light" };
-            }
-            else if (_appearanceSettings.ThemeId == DesktopThemes.DarkId && _appearanceSettings.CustomTheme is null)
-            {
-                resolvedMode = ThemeMode.Dark;
-                _appearanceSettings = _appearanceSettings with { ThemeMode = "dark" };
-            }
-            else
-            {
-                resolvedMode = ThemeMode.Dark;
-                _appearanceSettings = _appearanceSettings with { ThemeId = DesktopThemes.DarkId, ThemeMode = "dark", CustomTheme = null };
-                migrated = true;
-            }
-        }
+        var migrated = _appearanceSettings.ThemeId != DesktopThemes.LightId ||
+            _appearanceSettings.ThemeMode != "light" || _appearanceSettings.CustomTheme is not null;
+        _appearanceSettings = _appearanceSettings with { ThemeId = DesktopThemes.LightId, ThemeMode = "light", CustomTheme = null };
 
         WallpaperOpacity = _appearanceSettings.WallpaperOpacity;
         IsSidebarCollapsed = _appearanceSettings.SidebarCollapsed;
         SelectedMotion = MotionChoices.FirstOrDefault(m => m.Id == _appearanceSettings.MotionMode) ?? MotionChoices[0];
         MotionPreferences.Mode = _appearanceSettings.MotionMode;
 
-        CurrentThemeMode = resolvedMode;
+        CurrentThemeMode = ThemeMode.Light;
         ApplyCurrentThemeMode(animate: false);
 
         _readingAppearance = false;
@@ -217,7 +175,7 @@ public sealed partial class MainViewModel
 
     public void SetThemeMode(ThemeMode mode)
     {
-        if (CurrentThemeMode == mode && !_readingAppearance) return;
+        if (mode != ThemeMode.Light || CurrentThemeMode == mode && !_readingAppearance) return;
         CurrentThemeMode = mode;
         var modeKey = mode switch
         {

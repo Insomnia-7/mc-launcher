@@ -11,6 +11,8 @@ public sealed partial class DownloadViewModel
 {
     private string? _installedResourceInstanceId;
     public Func<string,Task>? LaunchInstalledResource {get;set;}
+    public Func<string,bool>? IsInstalledResourceStarting {get;set;}
+    public bool ResourceIsStarting=>_installedResourceInstanceId is {} id&&IsInstalledResourceStarting?.Invoke(id)==true;
     public bool ResourceIsInstalled=>_installedResourceInstanceId is not null;
     public string ResourceInstallButtonIcon=>ResourceIsInstalled?"ActionPlay":"ActionCloudDownload";
 
@@ -39,10 +41,10 @@ public sealed partial class DownloadViewModel
                     _installedResourceInstanceId=id;
             }
         }
-        OnPropertyChanged(nameof(ResourceIsInstalled));OnPropertyChanged(nameof(ResourceInstallButtonText));OnPropertyChanged(nameof(ResourceInstallButtonIcon));
+        OnPropertyChanged(nameof(ResourceIsStarting));OnPropertyChanged(nameof(ResourceIsInstalled));OnPropertyChanged(nameof(ResourceInstallButtonText));OnPropertyChanged(nameof(ResourceInstallButtonIcon));
         ResourcePrimaryCommand.NotifyCanExecuteChanged();
     }
-    private bool CanResourcePrimary()=>!IsBusy&&(ResourceIsInstalled?LaunchInstalledResource is not null:CanInstall());
+    private bool CanResourcePrimary()=>!IsBusy&&!ResourceIsStarting&&(ResourceIsInstalled?LaunchInstalledResource is not null:CanInstall());
     [RelayCommand(CanExecute=nameof(CanResourcePrimary))]
     private async Task ResourcePrimaryAsync()
     {

@@ -19,6 +19,7 @@ public static class GameLibraryMigration
         if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any()) throw new IOException("目标文件夹必须为空。");
         Directory.CreateDirectory(destination);
         var stage = ExperienceFiles.Child(destination,".fangyu-library-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(stage);
+        var associationStage = ExperienceFiles.Child(dataRoot, ".fangyu-associations-" + Guid.NewGuid().ToString("N"));
         var moved = new List<(string Path,string Owner)>();
         var associations = new List<(string Source,string Target)>();
         try
@@ -40,7 +41,8 @@ public static class GameLibraryMigration
             foreach(var pair in associations.Where(p=>Directory.Exists(p.Source)||File.Exists(p.Source)))
             {
                 if(Directory.Exists(pair.Target)||File.Exists(pair.Target)) throw new IOException("目标位置已有备份关联，请另选空游戏目录。");
-                var temp=Path.Combine(stage,".associations",(index++).ToString());
+                ExperienceFiles.RejectLinks(associationStage);
+                var temp=Path.Combine(associationStage,(index++).ToString());
                 if(Directory.Exists(pair.Source))await ExternalGameImport.CopyTreeAsync(pair.Source,temp,progress,ct);
                 else await ExternalGameImport.CopyFileAsync(pair.Source,temp,ct);
                 stagedAssociations.Add((temp,pair.Target));
@@ -52,7 +54,6 @@ public static class GameLibraryMigration
                 if(Directory.Exists(pair.Staged))Directory.Move(pair.Staged,pair.Target);else File.Move(pair.Staged,pair.Target);
                 moved.Add((pair.Target,dataRoot));
             }
-            if(Directory.Exists(Path.Combine(stage,".associations")))ExperienceFiles.DeleteTree(Path.Combine(stage,".associations"),stage);
             foreach(var entry in Directory.GetFileSystemEntries(stage))
             {
                 var target=Path.Combine(destination,Path.GetFileName(entry));ExperienceFiles.RejectLinks(target);
@@ -66,6 +67,10 @@ public static class GameLibraryMigration
             { if(Directory.Exists(pair.Path))ExperienceFiles.DeleteTree(pair.Path,pair.Owner);else{ExperienceFiles.RejectLinks(pair.Path);File.Delete(pair.Path);} }
             throw;
         }
-        finally{ExperienceFiles.DeleteTree(stage,destination);}
+        finally
+        {
+            try { ExperienceFiles.DeleteTree(stage, destination); }
+            finally { ExperienceFiles.DeleteTree(associationStage, dataRoot); }
+        }
     }
 }

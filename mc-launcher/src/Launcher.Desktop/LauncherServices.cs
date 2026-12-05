@@ -34,7 +34,7 @@ using Serilog;
 namespace Launcher.Desktop;
 internal static class LauncherServices
 {
-    public static ServiceProvider Create(Action<IServiceCollection>? configure = null)
+    public static ServiceProvider Create(Action<IServiceCollection>? configure = null, bool enableHorizon = false)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddSerilog(Log.Logger, dispose: true));
@@ -50,8 +50,7 @@ internal static class LauncherServices
             sp.GetRequiredService<HttpClient>(),
             cacheDirectory: Path.Combine(AppPaths.CacheDirectory, "meta"),
             urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
-        // 装饰器放在最外层：Forge installer、整合包、Mod 文件走的都是这个 IDownloader，
-        // 换源对它们一起生效。传委托而不是实例，是为了拿得到"当前"的源。
+        // 游戏依赖、整合包和模组跟随当前下载源，加载器安装器本体单独请求官方地址。
         services.AddSingleton<IDownloader>(sp => new RewritingDownloader(
             new HttpDownloader(
                 sp.GetRequiredService<HttpClient>(),
@@ -94,11 +93,11 @@ internal static class LauncherServices
         services.AddSingleton<IForgeInstaller>(sp => new ForgeInstallerRunner(
             sp.GetRequiredService<IDownloader>(),
             sp.GetRequiredService<IJavaLocator>(),
-            urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
+            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>())));
         services.AddSingleton<INeoForgeInstaller>(sp => new NeoForgeInstallerRunner(
             sp.GetRequiredService<IDownloader>(),
             sp.GetRequiredService<IJavaLocator>(),
-            urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
+            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>())));
         services.AddSingleton<IModpackSourceFactory>(sp =>
             new ZipModpackSourceFactory(sp.GetRequiredService<ICurseForgeClient>()));
         services.AddSingleton<ModpackInstaller>(sp => new ModpackInstaller(
@@ -124,7 +123,9 @@ internal static class LauncherServices
             sp.GetRequiredService<LoaderInstaller>(), sp.GetRequiredService<IForgeInstaller>(), sp.GetRequiredService<INeoForgeInstaller>(), sp.GetRequiredService<IResourcePresentationClient>());
             model.InitializeExperience(sp.GetRequiredService<IPlayerAppearanceClient>());
             model.InitializeModWorkbench(sp.GetRequiredService<ModChangePlans>());
-            model.InitializeMultiplayer(sp.GetRequiredService<ILanWorldDiscovery>(),sp.GetRequiredService<IGameServerStatusClient>(),sp.GetRequiredService<IRoomNetwork>());model.InitializeHorizon(new Launcher.Infrastructure.Horizon.HorizonClient(sp.GetRequiredService<HttpClient>(),AppPaths.DataDirectory));return model;});
+            model.InitializeMultiplayer(sp.GetRequiredService<ILanWorldDiscovery>(),sp.GetRequiredService<IGameServerStatusClient>(),sp.GetRequiredService<IRoomNetwork>());
+            if (enableHorizon) model.InitializeHorizon(new Launcher.Infrastructure.Horizon.HorizonClient(sp.GetRequiredService<HttpClient>(),AppPaths.DataDirectory));
+            return model;});
 
         // Modrinth / CurseForge 各用独立的 HttpClient：它们的 BaseAddress 不同，
         // 不能共用一个注册项，否则后注册的会顶掉前面的。

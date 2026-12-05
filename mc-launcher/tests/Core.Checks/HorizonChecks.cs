@@ -42,12 +42,20 @@ internal static class HorizonChecks
             await Reject("实例路径不能越界",()=>Task.FromResult(client.GameDirectory(first with{Id="../escape"})));
             Check("资源缺失可识别",(await client.CheckAsync(build,default)).ExitCode==1);
             await Reject("资源未完整时禁止启动",()=>client.StartAsync(first,account,default));
-            var progress=new List<string>();await client.PrepareAsync(build,root,Path.Combine(root,"server.jar"),root,new Immediate(progress.Add),default);
+            var progress=new List<string>();var preparations=0;
+            async Task PrepareOnLaunch(CancellationToken token)
+            {
+                preparations++;
+                await client.PrepareAsync(build,root,Path.Combine(root,"server.jar"),root,new Immediate(progress.Add),token);
+            }
+            using(var game=await client.StartAsync(first,account,default,PrepareOnLaunch))
+                Check("首次启动自动准备缺失资源后进入客户端",await game.WaitForExitAsync()==0&&preparations==1);
             Check("完整准备后重新检查通过",(await client.CheckAsync(build,default)).ExitCode==0);
             Check("解析准备进度及文字",progress.Count==2&&progress.Contains("fixture prepared"));
             File.WriteAllText(mode,"languages");await client.PrepareAsync(build,root,Path.Combine(root,"server.jar"),root,null,default);
             Check("旧 Nightly 缺语言资源时补齐并重新验收",File.Exists(Path.Combine(client.Resources(build),"languages"))&&(await client.CheckAsync(build,default)).ExitCode==0);File.Delete(mode);
-            using(var game=await client.StartAsync(first,account,default))Check("会话通过标准输入并正常退出",await game.WaitForExitAsync()==0);
+            using(var game=await client.StartAsync(first,account,default,PrepareOnLaunch))
+                Check("资源已就绪时直接启动，不重复准备",await game.WaitForExitAsync()==0&&preparations==1);
             var gameRoot=client.GameDirectory(first);var argv=File.ReadAllText(Path.Combine(gameRoot,"argv.json"));
             Check("访问令牌不进入进程参数",!argv.Contains(account.AccessToken)&&argv.Contains("--session-stdin")&&!argv.Contains("--session-file"));
             var log=File.ReadAllText(Path.Combine(gameRoot,"fangyu-launch.log"));

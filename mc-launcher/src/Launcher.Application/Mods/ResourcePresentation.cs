@@ -5,6 +5,8 @@ public sealed record ResourceTranslation(string ProjectId, string Original, stri
 public interface IResourcePresentationClient
 {
     Task<IReadOnlyList<ResourceTranslation>> GetTranslationsAsync(string source, IReadOnlyList<string> projectIds, CancellationToken ct=default);
+    Task<IReadOnlyDictionary<string,string>> GetLiveTranslationsAsync(IReadOnlyList<string> descriptions, CancellationToken ct=default) =>
+        Task.FromResult<IReadOnlyDictionary<string,string>>(new Dictionary<string,string>());
     Task<byte[]?> GetIconAsync(string url, CancellationToken ct=default);
 }
 

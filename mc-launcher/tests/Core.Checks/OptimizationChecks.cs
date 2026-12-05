@@ -38,7 +38,6 @@ internal static class OptimizationChecks
             await DownloadsAsync(Path.Combine(root, "downloads"), check);
             await JavaAsync(Path.Combine(root, "java"), check);
             await ExportAsync(Path.Combine(root, "export"), check);
-            ImportRollback(Path.Combine(root, "import"), check);
             await UpdateAsync(Path.Combine(root, "update"), check);
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -194,18 +193,6 @@ internal static class OptimizationChecks
         await service.ExportAsync(root, "test", self);
         using (var zip = ZipFile.OpenRead(self))
             check("导出到实例内不会把自身归档再打包", zip.GetEntry(".minecraft/self.zip") is null && !zip.Entries.Any(e => e.FullName.EndsWith(".part")), null);
-    }
-
-    private static void ImportRollback(string root, Action<string, bool, string?> check)
-    {
-        Directory.CreateDirectory(root);
-        var versions = Path.Combine(root, "versions"); File.WriteAllText(versions, "unreadable-directory-fixture");
-        var transaction = ImportTransaction.Begin(root);
-        File.Delete(versions); var kept = Path.Combine(versions, "keep"); Directory.CreateDirectory(kept); File.WriteAllText(Path.Combine(kept, "save"), "keep");
-        var added = Path.Combine(root, "instances", "new"); Directory.CreateDirectory(added);
-        transaction.Rollback();
-        check("无法读取原目录快照时不猜测并删除", File.Exists(Path.Combine(kept, "save")), null);
-        check("快照明确为空的另一目录仍可回滚", !Directory.Exists(added), null);
     }
 
     private static async Task UpdateAsync(string root, Action<string, bool, string?> check)

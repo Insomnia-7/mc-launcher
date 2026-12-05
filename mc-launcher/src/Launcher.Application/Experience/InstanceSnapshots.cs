@@ -80,7 +80,7 @@ public sealed class InstanceSnapshots(string dataRoot, string gameRoot, string i
                 await using var check=File.OpenRead(path);
                 if(!Convert.ToHexStringLower(await SHA256.HashDataAsync(check,ct)).Equals(item.Sha256,StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("快照校验失败："+item.Path);
             }
-            var wanted=files.Select(x=>x.Path).ToHashSet(StringComparer.Ordinal);
+            var wanted=files.Select(x=>x.Path).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             var removals=SelectFiles(groups).Select(p=>Path.GetRelativePath(_instance,p).Replace('\\','/')).Where(p=>!wanted.Contains(p)).ToArray();
             foreach(var file in files) ExperienceFiles.RejectLinks(ExperienceFiles.Child(_instance,file.Path));
             var backup=Path.Combine(_root,"recovery-"+Guid.NewGuid().ToString("N"));

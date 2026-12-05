@@ -18,14 +18,11 @@ public sealed class NeoForgeInstallerRunner(
     IDownloader downloader,
     IJavaLocator javaLocator,
     TimeSpan? installTimeout = null,
-    IUrlRewriter? urlRewriter = null) : INeoForgeInstaller
+    IDownloader? installerDownloader = null) : INeoForgeInstaller
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(8);
 
     private const string NeoForgeMaven = "https://maven.neoforged.net/releases";
-
-    /// <summary>installer jar 的下载源；不传就是官方源（镜像走 <see cref="IUrlRewriter"/>）。</summary>
-    private readonly IUrlRewriter _rewriter = urlRewriter ?? OfficialUrlRewriter.Instance;
 
     public async Task<string> InstallAsync(
         string minecraftVersion,
@@ -54,25 +51,15 @@ public sealed class NeoForgeInstallerRunner(
         Directory.CreateDirectory(gameRoot);
 
         // ② installer jar
-        var cacheDirectory = Path.Combine(gameRoot, ".cache", "neoforge");
+        var cacheDirectory = Path.Combine(gameRoot, ".cache", "neoforge-official");
         Directory.CreateDirectory(cacheDirectory);
         var jarPath = Path.Combine(cacheDirectory, jarName);
 
-        if (!File.Exists(jarPath))
-        {
-            var url = legacyLayout
-                ? $"{NeoForgeMaven}/net/neoforged/forge/{minecraftVersion}-{neoForgeVersion}/{jarName}"
-                : $"{NeoForgeMaven}/net/neoforged/neoforge/{neoForgeVersion}/{jarName}";
-            url = _rewriter.Rewrite(url);
-
-            progress?.Report(ModpackImportProgress.Of($"下载 NeoForge installer {neoForgeVersion}", 0, url));
-            await downloader
-                .DownloadAsync([new DownloadEntry(url, jarName, 0, null, DownloadKind.Library)], cacheDirectory, null, ct)
-                .ConfigureAwait(false);
-        }
-
-        if (!File.Exists(jarPath))
-            throw new InvalidOperationException($"NeoForge installer 下载失败：{jarPath}");
+        var url = legacyLayout
+            ? $"{NeoForgeMaven}/net/neoforged/forge/{minecraftVersion}-{neoForgeVersion}/{jarName}"
+            : $"{NeoForgeMaven}/net/neoforged/neoforge/{neoForgeVersion}/{jarName}";
+        await InstallerArtifacts.EnsureJarAsync(installerDownloader ?? downloader, url, jarName,
+            cacheDirectory, $"NeoForge {neoForgeVersion}", progress, ct).ConfigureAwait(false);
 
         // ③ installer 自己声明版本 id（neoforge-21.4.123），不拼
         var profile = ReadInstallProfile(jarPath)
@@ -126,11 +113,11 @@ public sealed class NeoForgeInstallerRunner(
         using var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data is { Length: > 0 } line) output.AppendLine(line);
+            if (e.Data is { Length: > 0 } line) lock (output) output.AppendLine(line);
         };
         process.ErrorDataReceived += (_, e) =>
         {
-            if (e.Data is { Length: > 0 } line) output.AppendLine(line);
+            if (e.Data is { Length: > 0 } line) lock (output) output.AppendLine(line);
         };
 
         if (!process.Start())
@@ -149,6 +136,7 @@ public sealed class NeoForgeInstallerRunner(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryKill(process);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             throw new TimeoutException(
                 $"NeoForge installer 超过 {(installTimeout ?? DefaultTimeout).TotalMinutes:F0} 分钟未结束，已终止"
                 + FormatSeedFailures(seedFailures));
@@ -157,8 +145,7 @@ public sealed class NeoForgeInstallerRunner(
         catch (OperationCanceledException)
         {
             TryKill(process);
-            // The JSON may be written before processors finish; do not treat a cancelled install as complete.
-            File.Delete(versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
             throw;
         }
 
@@ -166,10 +153,7 @@ public sealed class NeoForgeInstallerRunner(
         {
             var tail = Tail(output.ToString(), 20);
 
-            // installer 会在下载/补丁阶段之前就把 version json 抄进 versions/<id>/，
-            // 失败时留着它会让下一次调用误判「已安装」直接返回。这个目录是本次跑出来的
-            // （原本不存在，上面第 86 行早就返回了），清掉让重试从干净状态开始。
-            TryRemoveVersionDirectory(gameRoot, versionId);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
 
             throw new InvalidOperationException(
                 $"NeoForge installer 失败（exit {process.ExitCode}）" + Environment.NewLine + tail
@@ -504,20 +488,6 @@ public sealed class NeoForgeInstallerRunner(
 
     private static string VersionJsonPath(string gameRoot, string versionId) =>
         Path.Combine(gameRoot, "versions", versionId, versionId + ".json");
-
-    /// <summary>失败后清掉本次跑出来的半成品 version 目录（只删 versions/&lt;id&gt;/，不动 libraries）。</summary>
-    private static void TryRemoveVersionDirectory(string gameRoot, string versionId)
-    {
-        try
-        {
-            var directory = Path.Combine(gameRoot, "versions", versionId);
-            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
-        }
-        catch
-        {
-            // 删不掉就算了，主要目的只是别让下一次误判已安装
-        }
-    }
 
     private static void EnsureLauncherProfile(string gameRoot)
     {

@@ -33,6 +33,7 @@ public sealed partial class LibraryEntry(InstanceCard instance,LibraryGamePrefer
     public bool HasCover=>Cover is not null;
     public Avalonia.Media.Stretch CoverStretch=>coverIsIcon?Avalonia.Media.Stretch.Uniform:Avalonia.Media.Stretch.UniformToFill;
     [ObservableProperty] private string _status=status;
+    [ObservableProperty] private bool _isStarting;
 }
 
 public sealed partial class MainViewModel
@@ -63,21 +64,21 @@ public sealed partial class MainViewModel
     public ObservableCollection<string> LibraryGroups {get;}=["全部分组","未分组"];
     public string LibraryResultText=>$"{LibraryEntries.Count} / {Instances.Count}";
     public bool LibraryHasNoResults=>LibraryEntries.Count==0&&HasInstances;
-    public string ShellPage=>IsNetworkOpen?"network":IsPreferencesOpen?"settings":IsHorizonOpen?"horizon":IsExperienceOpen?"experience":IsMultiplayerOpen?"multiplayer":IsDetailOpen&&SelectedInstance is not null?"detail":IsDevShowcaseEnabled&&IsShowcaseOpen?"showcase":IsHomeSection?"home":IsInstanceSection?"library":"discover";
+    public string ShellPage=>IsNetworkOpen?"network":IsPreferencesOpen?"settings":IsHorizonAvailable&&IsHorizonOpen?"horizon":IsExperienceOpen?"experience":IsMultiplayerOpen?"multiplayer":IsDetailOpen&&SelectedInstance is not null?"detail":IsDevShowcaseEnabled&&IsShowcaseOpen?"showcase":IsHomeSection?"home":IsInstanceSection?"library":"discover";
     public string ShellPageTitle => ShellPage switch
     {
         "home" => "主页",
         "showcase" => "UI 预览 · Dev",
         "settings" => "设置",
         "network" => "网络与连接",
-        "horizon" => "Rust 客户端",
+        "horizon" => "Rust版",
         "experience" => ExperiencePageTitle,
         "multiplayer" => "联机",
         "detail" => SelectedGameName,
         "discover" => "资源",
-        _ => "实例"
+        _ => "游戏实例"
     };
-    public bool IsLibraryPage=>ShellPage is "library" or "detail" or "horizon";
+    public bool IsLibraryPage=>ShellPage is "library" or "detail";
     public bool IsDiscoverPage=>ShellPage=="discover";
     public bool IsRolePage=>ShellPage=="experience"&&IsWardrobeTab;
     public bool IsTaskPage=>ShellPage=="experience"&&IsToolsTab;
@@ -195,7 +196,7 @@ public sealed partial class MainViewModel
                     catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException){ }
                 }
             }
-            _allLibraryEntries.Add(new(instance,preferences,GameStatus(instance),cover,coverIsIcon));
+            _allLibraryEntries.Add(new(instance,preferences,GameStatus(instance),cover,coverIsIcon){IsStarting=IsGameStarting(instance.InstanceId)});
         }
         var group=LibraryGroup;LibraryGroups.Clear();LibraryGroups.Add("全部分组");LibraryGroups.Add("未分组");
         foreach(var name in _allLibraryEntries.Select(e=>e.Group).Where(g=>g.Length>0).Distinct().Order())LibraryGroups.Add(name);
@@ -232,7 +233,8 @@ public sealed partial class MainViewModel
         var last=PreferencesFor(instance.InstanceId).LastPlayed;
         return last is {} date?"上次游玩 "+date.LocalDateTime.ToString("MM-dd HH:mm"):"准备就绪";
     }
-    private void RefreshGameStatuses(){foreach(var entry in _allLibraryEntries)entry.Status=GameStatus(entry.Instance);OnPropertyChanged(nameof(SelectedGameStatus));}
+    partial void LaunchingGamesChanged()=>RefreshGameStatuses();
+    private void RefreshGameStatuses(){foreach(var entry in _allLibraryEntries){entry.Status=GameStatus(entry.Instance);entry.IsStarting=IsGameStarting(entry.Instance.InstanceId);}OnPropertyChanged(nameof(SelectedGameStatus));}
     partial void OnLibraryQueryChanged(string value)=>FilterLibrary();
     partial void OnLibraryGroupChanged(string value)=>FilterLibrary();
     partial void OnLibraryFavoritesOnlyChanged(bool value)=>FilterLibrary();

@@ -117,9 +117,9 @@ internal static class InstanceStorageUiChecks
         foreach(var task in created)tasks.Cancel(task);pump(100);check("没有下载任务时隐藏气泡",!badge.IsVisible);
         var monitor=typeof(MainViewModel).GetMethod("WatchStartupCoreAsync",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
         var exitLog=Path.Combine(AppPaths.DataDirectory,"fixture-exit.log");File.WriteAllText(exitLog,"Failed to fetch user properties: 401\nStopping!\n");
-        Wait((Task)monitor.Invoke(model,[new ExitedGame(0),exitLog])!);
+        Wait((Task)monitor.Invoke(model,[new ExitedGame(0),exitLog,model.SelectedInstance?.InstanceId??"fixture"])!);
         check("正常退出显示实际退出码，不因普通登录警告误报崩溃",model.StatusText.Contains("退出码 0")&&!model.StatusText.Contains("失败"));
-        Wait((Task)monitor.Invoke(model,[new ExitedGame(42),exitLog])!);
+        Wait((Task)monitor.Invoke(model,[new ExitedGame(42),exitLog,model.SelectedInstance?.InstanceId??"fixture"])!);
         check("无可见窗口时保留真实退出码及诊断入口",model.StatusText.Contains("退出码 42")&&model.DiagnosisText.Contains("尚未确认可见游戏窗口"));
     }
     private sealed class ExitedGame(int code):Launcher.Application.Abstractions.IGameProcess

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Launcher.App.ViewModels;
 
@@ -30,6 +31,13 @@ public sealed partial class HomeView : UserControl
         var leftCardWidth = Math.Max(0, Bounds.Width - 58) * 1.65 / 2.65;
         HomeTopRow.MinHeight = Math.Clamp(leftCardWidth / 3.1, 204, 280);
         HomeBottomRow.MinHeight = Math.Clamp(leftCardWidth / 2.08, 290, 420);
+    }
+    private void ScrollWithKeyboard(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown)) return;
+        if (e.Key == Key.PageUp) HomeScroll.PageUp();
+        else HomeScroll.PageDown();
+        e.Handled = true;
     }
     private void OpenEntryMenu(object? sender, RoutedEventArgs e)
     {

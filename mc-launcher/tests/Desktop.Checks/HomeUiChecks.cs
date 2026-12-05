@@ -39,15 +39,17 @@ internal static class HomeUiChecks
         var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
         window.Width=1280;window.Height=800;model.IsSidebarCollapsed=false;pump(200);
         var navY=navNames.Select(n=>Find<Button>(n).TranslatePoint(default,window)!.Value.Y).ToArray();
-        check("七项主导航顺序与参考图一致且连续排列",navY.Zip(navY.Skip(1),(a,b)=>b>a && b-a<60).All(x=>x));
+        check("七项正式版导航连续排列",navY.Zip(navY.Skip(1),(a,b)=>b>a && b-a<60).All(x=>x));
         click(Find<Button>("NetworkNav"));check("网络与连接导航打开真实网络设置且成为唯一设置选中项",model.IsNetworkSettingsPage && !model.IsGeneralSettingsPage && Find<Button>("NetworkNav").Classes.Contains("active") && !Find<Button>("SettingsEntry").Classes.Contains("active"));
         model.ShowHomeCommand.Execute(null);pump(180);
-        foreach(var (width,height,name) in new[]{(1280,800,"reference-home-1280-light"),(1440,900,"reference-home-1440-dark")})
+        foreach(var (width,height,name) in new[]{(1280,800,"reference-home-1280-light"),(1440,900,"reference-home-1440-light")})
         {
-            window.Width=width;window.Height=height;model.SetThemeMode(name.Contains("dark")?ThemeMode.Dark:ThemeMode.Light);pump(250);
+            window.Width=width;window.Height=height;pump(250);
             var hero=Find<Border>("HomeHeroBanner");var page=Find<Grid>("PageContent");
-            check($"{width} 横条横跨整个内容区且比例约7.6比1",Math.Abs(hero.Bounds.Width/(hero.Bounds.Height)-7.6)<0.15 && Math.Abs(hero.Bounds.Width-Find<Grid>("HomeLayout").Bounds.Width)<2);
-            check($"{width} 横条使用真实位图且白色标题准确",Find<Image>("HomeBannerImage").Source is Bitmap && Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的 MC 联机体验");
+            check($"{width} 横条横跨内容区",hero.Bounds.Height>0 && Math.Abs(hero.Bounds.Width-Find<Grid>("HomeLayout").Bounds.Width)<2);
+            check($"{width} 透明横条直接露出窗口背景且标题准确",
+                hero.Background is ISolidColorBrush { Color.A: 0 } && Find<Image>("WindowBackground").Source is Bitmap &&
+                Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的 MC 联机体验");
             check($"{width} 四卡网格左右比1.65且上下列对齐",Math.Abs(Find<Border>("HomeQuickLaunchCard").Bounds.Width/Find<Border>("HomeNetworkStatusCard").Bounds.Width-1.65)<0.02 && Math.Abs(Find<Border>("HomeQuickLaunchCard").Bounds.Width-Find<Border>("HomeInstancesCard").Bounds.Width)<1 && Math.Abs(Find<Border>("HomeNetworkStatusCard").Bounds.Width-Find<Border>("HomeShortcutsCard").Bounds.Width)<1);
             var shortcuts=Find<Grid>("HomeShortcuts");var buttons=shortcuts.Children.OfType<Button>().ToArray();
             check($"{width} 六个快捷按钮以三列两行排列",buttons.Length==6 && buttons.Select((b,i)=>Grid.GetRow(b)==i/3 && Grid.GetColumn(b)==i%3).All(x=>x));
@@ -84,7 +86,9 @@ internal static class HomeUiChecks
         model.ShowHomeCommand.Execute(null);pump(180);click(Find<Button>("HomeDiagnostics"));check("日志与诊断打开所选实例诊断页",model.IsDetailOpen && model.IsDiagnosticsDetailTab);
         model.ShowHomeCommand.Execute(null);pump(150);
         check("资源包、目录和导入快捷入口连接现有命令",Find<Button>("HomeManageResources").Command==model.OpenGameResourceFolderCommand && Find<Button>("HomeManageResources").CommandParameter as string=="resourcepacks" && Find<Button>("HomeOpenGameDirectory").Command==model.OpenGameDirectoryCommand && Find<Button>("HomeImportModpack").Command==model.ImportModpackCommand);
-        click(Find<Button>("HomeNewInstance"));check("新建实例直达发现资源",model.IsDiscoverPage&&model.Download.IsVersionMode&&!model.HasOverlay);model.ShowHomeCommand.Execute(null);pump(60);
+        click(Find<Button>("HomeNewInstance"));check("新建实例直达发现资源",model.IsDiscoverPage&&model.Download.IsVersionMode&&!model.HasOverlay);
+        check("正式版隐藏发现资源页的 Rust 入口",!Find<Button>("DiscoverHorizonEntry").IsEffectivelyVisible);
+        model.ShowHomeCommand.Execute(null);pump(60);
         click(Find<Button>("HomeNetworkEntry"));check("网络状态直达独立网络页",model.IsNetworkOpen && !model.IsPreferencesOpen && model.ShellPage=="network");model.ShowHomeCommand.Execute(null);pump(120);
         var runtimeSummary=model.HomeNetworkSummary;model.ProxyModeIndex=2;model.ProxyAddress="http://127.0.0.1:45678";model.SaveNetworkCommand.Execute(null);
         check("保存待重启代理不冒充运行中的网络模式",model.HomeNetworkSummary==runtimeSummary);

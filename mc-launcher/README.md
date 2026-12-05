@@ -2,7 +2,7 @@
 
 当前 Windows 版本：`1.0.0-preview.27`。
 
-Minecraft Java 版启动器，支持可选的 Horizon Rust 客户端。C# / .NET 10 / Avalonia 12，当前优先开发和验收 Windows 单文件版本。
+Minecraft Java 版启动器。C# / .NET 10 / Avalonia 12，当前优先开发和验收 Windows 单文件版本。
 
 按用户于 2026-11-17 的安排，暂停 Linux、macOS 的开发跟进及自动预览构建。保留平台无关核心、既有原生包脚本和手动工作流入口，以便未来恢复；本批不宣称其他系统已适配或实测。
 
@@ -42,9 +42,7 @@ dotnet run --project src/Launcher.Desktop/Launcher.Desktop.csproj -c Release
 
 ## Rust 客户端
 
-主页快速启动区或游戏实例页的「Rust 客户端」打开独立页面。安装经过官方签名与 SHA-256 验证的 Horizon Nightly，或导入包含客户端、资源准备器、research-lock.json 和 exporters 的完整构建，然后新建 Rust 实例。
-
-资源准备与启动均要求登录拥有 Minecraft: Java Edition 的微软账号。方隅使用现有登录配置，不借用上游应用身份。首次准备会按构建要求下载游戏文件并配置转换工具需要的 Java；原生客户端使用独立存档，不能直接运行 Java 模组。上游仍为实验性项目，本次已验签并检查真实程序接口，完整游戏内实测待合法账号。
+1.0.0 暂停开放 Horizon Rust 客户端。已有构建、实例记录和存档保留在原数据目录。含旧版 Horizon 数据的启动器目录会暂停迁移。
 
 网络页管理全局下载源、代理和连接状态。外观、存储、同步与更新统一在设置；创建/加入房间位于联机大厅。详情见 [接入与验收](docs/runtime-navigation-acceptance.md) 及 [第三方说明](docs/third-party-horizon.md)。
 

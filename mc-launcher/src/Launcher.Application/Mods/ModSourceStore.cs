@@ -98,13 +98,32 @@ internal static class ModInstallExecutor
         return null;
     }
 
+    public static async Task ValidateDependencyAsync(string path, PlannedModFile file, bool enabled, CancellationToken ct)
+    {
+        if (enabled && path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("必需前置已停用，请先启用：" + Path.GetFileName(path));
+        if (!file.RequiresExactVersion) return;
+        var hash = await ModSourceStore.HashAsync(path, ct).ConfigureAwait(false);
+        var origin = ModSourceStore.Load(Path.GetDirectoryName(path)!).GetValueOrDefault(Path.GetFileName(path));
+        var matches = file.Entry.Sha1 is { Length: > 0 } expected
+            ? hash.Equals(expected, StringComparison.OrdinalIgnoreCase)
+            : origin is not null && origin.Source == file.Origin.Source && origin.ProjectId == file.Origin.ProjectId &&
+              origin.VersionId == file.Origin.VersionId && origin.Sha1.Equals(hash, StringComparison.OrdinalIgnoreCase);
+        if (!matches) throw new InvalidOperationException("已安装前置不满足指定版本，请先更新该前置：" + Path.GetFileName(path));
+    }
+
     public static async Task<int> InstallAsync(PreparedModInstall plan, DownloadCategory category, IDownloader downloader,
         IProgress<ModInstallProgress>? progress, CancellationToken ct)
     {
         Directory.CreateDirectory(plan.TargetDirectory);
         var pendingFiles = new List<PlannedModFile>();
-        foreach (var file in plan.Files)
-            if (await FindExistingAsync(plan, file, category, ct).ConfigureAwait(false) is null) pendingFiles.Add(file);
+        for (var i = 0; i < plan.Files.Count; i++)
+        {
+            var file = plan.Files[i];
+            var existing = await FindExistingAsync(plan, file, category, ct).ConfigureAwait(false);
+            if (existing is null) pendingFiles.Add(file);
+            else if (i > 0) await ValidateDependencyAsync(existing, file, true, ct).ConfigureAwait(false);
+        }
         var pending = pendingFiles.ToArray();
         if (pending.Length > 0)
             await downloader.DownloadAsync(pending.Select(f => f.Entry).ToArray(), plan.TargetDirectory,

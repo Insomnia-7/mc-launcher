@@ -51,11 +51,24 @@ public sealed class VersionJson
     public string? Time { get; init; }
 
     /// <summary>
-    /// 非官方字段（x-launcher-parent）：合并后的加载器版本记住自己的父版本 id。
+    /// 非官方字段（x-launcher-parent）：合并后的版本记住所用基础客户端 JAR 的来源版本 id。
     /// 用来定位真正的 client.jar —— Fabric 只认父版本的 jar，重复的副本会让它 remap 失败。
     /// </summary>
     [JsonPropertyName("x-launcher-parent")]
     public string? LauncherParentId { get; init; }
+
+    [JsonIgnore]
+    public string ClientJarRelativePath
+    {
+        get
+        {
+            var id = LauncherParentId ?? Id;
+            if (string.IsNullOrWhiteSpace(id) || id is "." or ".." || id.IndexOfAny(['/', '\\', ':']) >= 0)
+                throw new InvalidDataException("客户端 JAR 来源版本编号无效。");
+
+            return Path.Combine("versions", id, id + ".jar");
+        }
+    }
 
     public override string ToString() => $"{Id} (mainClass={MainClass ?? "?"})";
 }

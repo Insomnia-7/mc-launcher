@@ -26,13 +26,7 @@ public sealed class ModUpdateInstaller(ModInstallService modrinth, CurseForgeIns
         {
             var existing = await ModInstallExecutor.FindExistingAsync(plan, file, DownloadCategory.Mod, ct).ConfigureAwait(false);
             if (existing is null) { pending.Add(file); continue; }
-            if (!file.RequiresExactVersion) continue;
-            var hash = await ModSourceStore.HashAsync(existing, ct).ConfigureAwait(false);
-            var recorded = ModSourceStore.Load(plan.TargetDirectory).GetValueOrDefault(Path.GetFileName(existing));
-            var matches = !string.IsNullOrWhiteSpace(file.Entry.Sha1)
-                ? hash.Equals(file.Entry.Sha1, StringComparison.OrdinalIgnoreCase)
-                : recorded is not null && recorded.VersionId == file.Origin.VersionId && recorded.Sha1.Equals(hash, StringComparison.OrdinalIgnoreCase);
-            if (!matches) throw new InvalidOperationException($"已安装前置与指定版本不符，请先更新该前置：{Path.GetFileName(existing)}");
+            await ModInstallExecutor.ValidateDependencyAsync(existing, file, !candidate.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), ct).ConfigureAwait(false);
         }
         var files = pending.ToArray();
         if (candidate.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))

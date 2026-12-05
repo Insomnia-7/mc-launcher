@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey?style=flat-square)](#平台支持)
 
-一款 Minecraft Java 版启动器，可选接入 Horizon Rust 客户端，用 C# 与 Avalonia 写成，Windows 上以单文件分发。
+一款用 C# 与 Avalonia 编写的 Minecraft Java 版启动器，Windows 上以单文件分发。1.0.0 暂停开放 Horizon Rust 客户端。
 
 **当前版本**：1.0.0-preview.27（预览版）
 

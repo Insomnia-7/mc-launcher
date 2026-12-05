@@ -6,7 +6,7 @@ namespace Launcher.Application.Update;
 
 public sealed record PreparedSingleFileUpdate(UpdateManifest Manifest, UpdateFile File, string Staging, string Target, string Entry)
 { public IReadOnlyList<UpdateFile> Files {get;init;}=[File]; }
-public sealed record LauncherUpdateResult(string State, string Version, string Message, DateTimeOffset At, string? Backup = null, int? RestartPid = null);
+public sealed record LauncherUpdateResult(string State, string Version, string Message, DateTimeOffset At, string? Backup = null, int? RestartPid = null, string? StartupId = null);
 
 /// <summary>验证签名中的单个 EXE，再将受信载荷映射到用户当前使用的文件名。</summary>
 public static class SingleFileUpdate
@@ -73,10 +73,13 @@ public static class SingleFileUpdate
     public static string ResultPath(string staging) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(staging))!, "launcher-update-result.json");
     public static void AcknowledgeStartup(string dataDirectory)
     {
+        var startupId = Environment.GetEnvironmentVariable("FANGYU_UPDATE_STARTUP_ID");
         var path = Path.Combine(dataDirectory, "update", "launcher-update-result.json");
         var result = ExperienceFiles.Read<LauncherUpdateResult>(path);
-        if (result is { State: "restarting" } && result.RestartPid == Environment.ProcessId)
-            ExperienceFiles.Write(path, result with { State = "completed", Message = "启动器已更新并成功启动。", At = DateTimeOffset.UtcNow });
+        if (result is { State: "restarting" } &&
+            (result.StartupId is { } expected ? expected == startupId : result.RestartPid == Environment.ProcessId))
+            ExperienceFiles.Write(path, result with { State = "completed", RestartPid = Environment.ProcessId,
+                StartupId = null, Message = "启动器已更新并成功启动。", At = DateTimeOffset.UtcNow });
     }
 }
 
@@ -92,7 +95,7 @@ public static class LauncherUpdateRunner
         if (!options.TryGetValue("--staging", out var staging) || !options.TryGetValue("--target", out var target) || !options.TryGetValue("--entry", out var entry) || !options.TryGetValue("--wait-pid", out var pidText) || !int.TryParse(pidText, out var pid) || pid <= 0 || pid == Environment.ProcessId) return 1;
         var resultPath = SingleFileUpdate.ResultPath(staging); string version = ""; string? backup = null; Process? restarted = null;
         var parentExited = false; var applied = false;PreparedSingleFileUpdate? recovery=null;
-        void Save(string state, string message, int? restartPid = null) => ExperienceFiles.Write(resultPath, new LauncherUpdateResult(state, version, message, DateTimeOffset.UtcNow, backup, restartPid));
+        void Save(string state, string message, string? startupId = null) => ExperienceFiles.Write(resultPath, new LauncherUpdateResult(state, version, message, DateTimeOffset.UtcNow, backup, StartupId: startupId));
         try
         {
             var prepared = await SingleFileUpdate.PrepareAsync(staging, target, entry,verifier); version = prepared.Manifest.Version;
@@ -109,9 +112,11 @@ public static class LauncherUpdateRunner
             parentExited = true;
             prepared = await SingleFileUpdate.PrepareAsync(staging, target, entry,verifier);
             backup = await SingleFileUpdate.ApplyAsync(prepared); applied = true;recovery=prepared;
-            Save("restarting", "正在启动新版本。");
-            restarted = Process.Start(new ProcessStartInfo(Path.Combine(target, entry)) { WorkingDirectory = target, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden }) ?? throw new IOException("无法启动新版本。");
-            Save("restarting", "正在确认新版本窗口就绪。", restarted.Id);
+            var startupId = Guid.NewGuid().ToString("N");
+            Save("restarting", "正在确认新版本窗口就绪。", startupId);
+            var startInfo = new ProcessStartInfo(Path.Combine(target, entry)) { WorkingDirectory = target, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden };
+            startInfo.Environment["FANGYU_UPDATE_STARTUP_ID"] = startupId;
+            restarted = Process.Start(startInfo) ?? throw new IOException("无法启动新版本。");
             var clock = Stopwatch.StartNew();
             while (clock.Elapsed < TimeSpan.FromSeconds(40))
             {

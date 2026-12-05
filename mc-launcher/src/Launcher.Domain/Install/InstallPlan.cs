@@ -30,6 +30,7 @@ public sealed record DownloadEntry(
     string? FallbackUrl = null)
 {
     public string FileName => Path.GetFileName(RelativePath);
+    public IReadOnlyList<string> AlternateUrls { get; init; } = [];
 }
 
 /// <summary>一次安装所需的全量文件清单。</summary>

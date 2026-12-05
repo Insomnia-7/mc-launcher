@@ -10,6 +10,7 @@ namespace Launcher.Infrastructure.Meta;
 public sealed class ResourcePresentationClient(HttpClient http,string cacheDirectory) : IResourcePresentationClient
 {
     private readonly SemaphoreSlim _icons = new(4);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> _liveTranslations = new();
     private static string Key(string value)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public async Task<IReadOnlyList<ResourceTranslation>> GetTranslationsAsync(string source,IReadOnlyList<string> ids,CancellationToken ct=default)
     {
@@ -48,6 +49,43 @@ public sealed class ResourcePresentationClient(HttpClient http,string cacheDirec
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
         }
         return result;
+    }
+
+    public async Task<IReadOnlyDictionary<string,string>> GetLiveTranslationsAsync(IReadOnlyList<string> descriptions, CancellationToken ct=default)
+    {
+        var translated = new Dictionary<string,string>();
+        var key = Environment.GetEnvironmentVariable("FANGYU_TRANSLATOR_KEY");
+        if (string.IsNullOrWhiteSpace(key)) return translated;
+        var region = Environment.GetEnvironmentVariable("FANGYU_TRANSLATOR_REGION");
+        var missing = new List<string>();
+        foreach (var original in descriptions.Distinct())
+        {
+            if (string.IsNullOrWhiteSpace(original) || original.Length > 2000 || ResourceChinese.HasChinese(original)) continue;
+            if (_liveTranslations.TryGetValue(original,out var cached)) translated[original] = cached;
+            else missing.Add(original);
+        }
+        foreach (var batch in missing.Chunk(20))
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans");
+            request.Headers.Add("Ocp-Apim-Subscription-Key",key);
+            if (!string.IsNullOrWhiteSpace(region)) request.Headers.Add("Ocp-Apim-Subscription-Region",region);
+            request.Content = JsonContent.Create(batch.Select(text => new { Text = text }).ToArray());
+            using var response = await http.SendAsync(request,ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) break;
+            using var data = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            if (data.RootElement.GetArrayLength() != batch.Length) break;
+            for (var i = 0; i < batch.Length; i++)
+            {
+                var text = data.RootElement[i].GetProperty("translations")[0].GetProperty("text").GetString();
+                if (text is not null && ResourceChinese.HasChinese(text))
+                {
+                    if (_liveTranslations.Count < 4096) _liveTranslations.TryAdd(batch[i],text);
+                    translated[batch[i]] = text;
+                }
+            }
+        }
+        return translated;
     }
 
     public async Task<byte[]?> GetIconAsync(string url,CancellationToken ct=default)

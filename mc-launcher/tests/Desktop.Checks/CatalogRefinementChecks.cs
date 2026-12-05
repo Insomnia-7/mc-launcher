@@ -43,10 +43,14 @@ internal static class CatalogRefinementChecks
         var delayed=new TaskCompletionSource<IReadOnlyList<ResourceTag>>(TaskCreationOptions.RunContinuationsAsynchronously);resources.PendingCategories=delayed;
         vm.SelectedCategory=vm.Categories.First(c=>c.Category==DownloadCategory.Shader);pump(100);
         var selected=new ResourceTag("realistic","写实风格","类型");vm.ResourceTags.Add(selected);vm.SelectedTag=selected;
-        // Request metadata again under the selected filter, then release it after results arrive.
-        resources.PendingCategories=delayed;Wait(vm.SearchCommand.ExecuteAsync(null));var searches=resources.Searches;
-        delayed.SetResult([new("realistic","写实风格","类型"),new("bloom","泛光","功能")]);pump(200);
-        check("晚到的分类清单不清空结果或重复搜索",vm.Results.Count==20&&resources.Searches==searches&&vm.SelectedTag?.Id=="realistic");
+        // The filter starts its own search. Deliver taxonomy only after that result is stable.
+        var deadline=Stopwatch.StartNew();
+        while ((vm.IsBusy || vm.Results.Count != 20) && deadline.ElapsedMilliseconds < 12000) pump(10);
+        check("选择分类后自动搜索",vm.Results.Count==20&&!vm.IsBusy&&resources.LastTag=="realistic");
+        var searches=resources.Searches;
+        resources.PendingCategories=null;
+        delayed.SetResult([new("bloom","泛光","功能")]);pump(200);
+        check("晚到的分类清单不清空结果或重复搜索",vm.Results.Count==20&&resources.Searches==searches&&vm.SelectedTag?.Id=="realistic"&&vm.ResourceTags.Any(t=>t.Id=="bloom"));
         capture("localized-categories",true);
         vm.PageSize=50;for(var i=0;i<200&&vm.IsBusy;i++)pump(10);Wait(vm.SearchCommand.ExecuteAsync(null));
         var scroll=window.GetVisualDescendants().OfType<ScrollViewer>().Single(x=>x.Name=="ResourceResultsScroll");

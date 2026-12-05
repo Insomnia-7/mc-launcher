@@ -15,7 +15,7 @@ internal static class NavigationFixChecks
         T Find<T>(string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         var host=Find<AnimatedContentHost>("PageHost");
         model.SelectedMotion=model.MotionChoices.Single(m=>m.Id=="smooth");window.Width=1280;window.Height=800;pump(300);
-        var pages=new Action[]{()=>model.ShowHomeCommand.Execute(null),()=>model.ShowInstancesCommand.Execute(null),()=>model.OpenMultiplayerCommand.Execute(null),()=>model.OpenNetworkCommand.Execute(null),()=>model.ShowDownloadsCommand.Execute(null),()=>model.OpenTaskCenterCommand.Execute(null),()=>model.OpenAppearanceCommand.Execute(null)};
+        var pages=new Action[]{()=>model.ShowHomeCommand.Execute(null),()=>model.ShowInstancesCommand.Execute(null),()=>model.OpenHorizonCommand.Execute(null),()=>model.OpenMultiplayerCommand.Execute(null),()=>model.OpenNetworkCommand.Execute(null),()=>model.ShowDownloadsCommand.Execute(null),()=>model.OpenTaskCenterCommand.Execute(null),()=>model.OpenAppearanceCommand.Execute(null)};
         foreach(var page in pages)
         {
             var previous=host.Content;page();pump(380);

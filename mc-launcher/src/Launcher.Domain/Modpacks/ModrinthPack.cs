@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Launcher.Domain.Install;
 
 namespace Launcher.Domain.Modpacks;
 
@@ -17,6 +18,12 @@ public sealed record ModpackFile(
     public string? PrimaryUrl => Downloads.Count > 0 ? Downloads[0] : null;
 
     public string FileName => System.IO.Path.GetFileName(Path);
+    public DownloadEntry ToDownloadEntry() => new(
+        PrimaryUrl ?? throw new InvalidDataException("整合包缺少下载地址：" + Path),
+        Path, FileSize, Sha1, DownloadKind.ModpackFile)
+    {
+        AlternateUrls = Downloads.Skip(1).ToArray(),
+    };
 }
 
 /// <summary>

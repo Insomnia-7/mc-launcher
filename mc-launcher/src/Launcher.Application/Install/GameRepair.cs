@@ -24,11 +24,10 @@ public sealed partial class GameInstaller
     {
         var plan = InstallPlanner.Build(version, _platform);
         var entries = new List<DownloadEntry>(plan.Entries);
-        if (version.LauncherParentId is {} parent && version.Downloads?.Client is {} client)
+        if (version.LauncherParentId is not null && version.Downloads?.Client is {} client && !string.IsNullOrWhiteSpace(client.Url))
         {
-            // 合并后的加载器版本使用父版本 jar，不能修复成子版本的重复 jar。
-            if (parent != Path.GetFileName(parent) || parent is "." or "..") throw new InvalidDataException("父版本编号无效。");
-            entries.Add(new(client.Url, $"versions/{parent}/{parent}.jar", client.Size, client.Sha1, DownloadKind.Client));
+            // 修复基础客户端 JAR。加载器生成的补丁 JAR 不对应这份下载描述。
+            entries.Add(new(client.Url, version.ClientJarRelativePath, client.Size, client.Sha1, DownloadKind.Client));
         }
         if (version.AssetIndex is {} reference)
         {

@@ -37,9 +37,23 @@ public sealed class StorageCatalog(string dataRoot, string gameRoot)
         {
             var parts=System.IO.Path.GetRelativePath(AreaPath(key),file).Split(System.IO.Path.DirectorySeparatorChar);
             if(parts.Length<2||!Guid.TryParseExact(parts[0],"N",out _))return false;
-            var task=ExperienceFiles.Read<Launcher.Application.Operations.DurableTaskRecord>(System.IO.Path.Combine(dataRoot,"task-center",parts[0]+".json"));
-            if(task is not null)return !task.NeedsRecovery&&(task.State==Launcher.Application.Operations.DurableTaskState.Completed||task.State==Launcher.Application.Operations.DurableTaskState.Canceled&&task.Partials.Count==0);
-            return File.GetLastWriteTimeUtc(file)<utcNow.AddDays(-7);
+            var recordPath = System.IO.Path.Combine(dataRoot, "task-center", parts[0] + ".json");
+            try
+            {
+                var task = System.Text.Json.JsonSerializer.Deserialize<Launcher.Application.Operations.DurableTaskRecord>(
+                    File.ReadAllText(recordPath), ExperienceFiles.Json);
+                return task is not null && !task.NeedsRecovery &&
+                    (task.State == Launcher.Application.Operations.DurableTaskState.Completed ||
+                     task.State == Launcher.Application.Operations.DurableTaskState.Canceled && task.Partials is { Count: 0 });
+            }
+            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return File.GetLastWriteTimeUtc(file) < utcNow.AddDays(-7);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                return false;
+            }
         }
         return File.GetLastWriteTimeUtc(file) < utcNow.AddDays(-7) && !file.EndsWith(".part", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
     }

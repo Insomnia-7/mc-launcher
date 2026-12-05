@@ -39,6 +39,7 @@ internal static class ModpackUpgradeChecks
             new InstanceMetadata("测试整合包", "1", "Modrinth", null, "1.20.1", null, "1.20.1").Write(root, id);
             Write("config/settings.json", "{\"volume\":1,\"quality\":1}"); Write("config/conflict.toml", "quality=1");
             Write("obsolete.txt", "old"); var oldJar = Jar("old.jar", "demo", "1.0");
+            Write("config/Case.txt", "shared");
             var baseline = await ModpackBaseline.CaptureAsync(game, "测试整合包", "1", "Modrinth");
             ExperienceFiles.Write(Path.Combine(instance, ModpackBaseline.FileName), baseline);
             Write("config/settings.json", "{\"volume\":2,\"quality\":1}"); Write("config/conflict.toml", "quality=local");
@@ -46,6 +47,7 @@ internal static class ModpackUpgradeChecks
             var custom = Write("config/user-only.txt", "mine");
             var newJar = Jar("incoming.jar", "demo", "2.0"); var newBytes = File.ReadAllBytes(newJar); File.Delete(newJar);
             var pack = Pack("2", new() {
+                ["config/case.txt"] = "shared"u8.ToArray(),
                 ["mods/new.jar"] = newBytes, ["config/settings.json"] = "{\"volume\":1,\"quality\":2}"u8.ToArray(),
                 ["config/conflict.toml"] = "quality=upstream"u8.ToArray(), ["new.txt"] = "new"u8.ToArray(),
                 ["saves/world/level.dat"] = "must-not-replace-world"u8.ToArray() });
@@ -68,6 +70,7 @@ internal static class ModpackUpgradeChecks
                 cts.Cancel(); Check("应用前取消不改变实例",await Reject(()=>service.ApplyAsync(plan,new Dictionary<string,bool>(),factory,ct:cts.Token))&&File.Exists(oldJar));
             }
             await service.ApplyAsync(plan,new Dictionary<string,bool>(),factory);service.Discard(plan);
+            Check("文件名大小写变化后保留整合包文件",File.ReadAllText(Path.Combine(game,"config/case.txt"))=="shared");
             using(var merged=JsonDocument.Parse(File.ReadAllText(Path.Combine(game,"config/settings.json"))))
                 Check("升级保留本地设置并合入上游设置",merged.RootElement.GetProperty("volume").GetInt32()==2&&merged.RootElement.GetProperty("quality").GetInt32()==2);
             Check("升级删除旧模组并安装新模组",!File.Exists(oldJar)&&File.Exists(Path.Combine(game,"mods/new.jar"))&&!File.Exists(Path.Combine(game,"obsolete.txt")));
@@ -137,6 +140,32 @@ internal static class ModpackUpgradeChecks
                 await queue.RunAsync(committed.Id,cancel.Token);
                 Check("文件提交完成后的取消不会误报为未完成",queue.List().Single(t=>t.Id==committed.Id).State==DurableTaskState.Completed);
             }
+
+            var recoveryData = Path.Combine(root, "paused-import");
+            var imports = new PersistentTasks(recoveryData);
+            var import = imports.Add(new("test", "reimport", root, null, []));
+            const string recoveryFile = "retain-original.txt";
+            var replaced = Write(recoveryFile, "original");
+            string? backup = null;
+            imports.Execute = (_, _, ct) =>
+            {
+                using var staging = new ModpackImportStaging(root, id);
+                File.WriteAllText(Path.Combine(staging.GameDirectory, recoveryFile), "pending replacement");
+                staging.Apply(ct);
+                backup = Path.Combine(staging.Root, "backup", ".minecraft", recoveryFile);
+                File.Delete(replaced);
+                Directory.CreateDirectory(replaced);
+                imports.Pause(import.Id);
+                staging.Rollback();
+                ct.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            };
+            await imports.RunAsync(import.Id);
+            var restarted = new PersistentTasks(recoveryData);
+            var record = restarted.List().Single();
+            Check("暂停时回滚失败会持久化恢复保护", record.State == DurableTaskState.Paused && record.NeedsRecovery && !record.CanResume);
+            restarted.Cancel(import.Id);
+            Check("重启后取消清理仍保留原有文件备份", backup is not null && File.Exists(backup) && File.ReadAllText(backup) == "original");
         }
         finally { ExperienceFiles.DeleteTree(root, Path.GetTempPath()); }
     }

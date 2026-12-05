@@ -78,7 +78,7 @@ internal static class VersionInstallChecks
         check("五种安装方式显示56DIP高清图而非微缩占位符",marks.Length==5 && marks.All(c=>c.Bounds.Width==56 && c.Bounds.Height==56) && marks.Select(c=>c.Kind).Distinct().Count()==5);
         var previousTheme=model.CurrentThemeMode;
         model.SetThemeMode(Launcher.Application.Settings.ThemeMode.Dark);pump(240);
-        check("高清安装图跟随深色主题并保持真实选择目标",marks.All(c=>c.ActualThemeVariant==Avalonia.Styling.ThemeVariant.Dark) && vm.SelectedInstallLoader?.Kind==LoaderKind.Vanilla);
+        check("高清安装图保持浅色主题和真实选择目标",marks.All(c=>c.ActualThemeVariant==Avalonia.Styling.ThemeVariant.Light) && vm.SelectedInstallLoader?.Kind==LoaderKind.Vanilla);
         capture("install-loaders-dark",true);
         model.SetThemeMode(previousTheme);pump(240);
         capture("install-vanilla",true);

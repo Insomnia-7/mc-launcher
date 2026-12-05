@@ -102,8 +102,7 @@ base.OnStartup(e);
             sp.GetRequiredService<HttpClient>(),
             cacheDirectory: Path.Combine(AppPaths.CacheDirectory, "meta"),
             urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
-        // 装饰器放在最外层：Forge installer、整合包、Mod 文件走的都是这个 IDownloader，
-        // 换源对它们一起生效。传委托而不是实例，是为了拿得到"当前"的源。
+        // 游戏依赖、整合包和模组跟随当前下载源，加载器安装器本体单独请求官方地址。
         services.AddSingleton<IDownloader>(sp => new RewritingDownloader(
             new HttpDownloader(
                 sp.GetRequiredService<HttpClient>(),
@@ -146,11 +145,11 @@ base.OnStartup(e);
         services.AddSingleton<IForgeInstaller>(sp => new ForgeInstallerRunner(
             sp.GetRequiredService<IDownloader>(),
             sp.GetRequiredService<IJavaLocator>(),
-            urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
+            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>())));
         services.AddSingleton<INeoForgeInstaller>(sp => new NeoForgeInstallerRunner(
             sp.GetRequiredService<IDownloader>(),
             sp.GetRequiredService<IJavaLocator>(),
-            urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
+            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>())));
         services.AddSingleton<IModpackSourceFactory>(sp =>
             new ZipModpackSourceFactory(sp.GetRequiredService<ICurseForgeClient>()));
         services.AddSingleton<ModpackInstaller>(sp => new ModpackInstaller(

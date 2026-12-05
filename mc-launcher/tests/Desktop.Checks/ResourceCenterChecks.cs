@@ -18,14 +18,14 @@ internal sealed class ResourceFixture : IModrinthClient, ICurseForgeClient, IRes
     public readonly List<string> Downloaded=[];
     public int Icons,Translations,ExactCfFile,Searches;
     public bool FailVersions,FailTranslations,MixedReleases;
-    public string? LastQuery;
+    public string? LastQuery,LastTag;
     public int CatalogCount, LastLimit, LastOffset;
     public bool FailPage;
     public TaskCompletionSource<ModrinthSearchResponse>? PendingSearch;
     public TaskCompletionSource<IReadOnlyList<ResourceTag>>? PendingCategories;
     public Task<IReadOnlyList<ResourceTag>> GetCategoriesAsync(DownloadCategory category,CancellationToken ct=default)
     {
-        if(PendingCategories is {} pending){PendingCategories=null;return pending.Task.WaitAsync(ct);}
+        if(PendingCategories is {} pending)return pending.Task.WaitAsync(ct);
         return Task.FromResult<IReadOnlyList<ResourceTag>>([new("adventure","冒险探索","类型"),new("utility","实用功能","类型")]);
     }
     public TaskCompletionSource<IReadOnlyList<ModrinthVersion>>? PendingVersions;
@@ -45,6 +45,11 @@ internal sealed class ResourceFixture : IModrinthClient, ICurseForgeClient, IRes
     private static ModrinthFile File(string name)
     { var data=FileBytes(name);return new("https://fixture.invalid/"+name,name,data.Length,true,new(Convert.ToHexString(SHA1.HashData(data)).ToLowerInvariant(),null)); }
     public static ModrinthVersion Version(string id,string number,string game,string loader,string file,params ModrinthDependency[] deps)=>new(id,"sodium",number,number,[game],[loader],DateTimeOffset.Parse("2026-10-20T00:00:00Z"),[File(file)],deps){Downloads=15000,VersionType="release"};
+    public Task<ModrinthSearchResponse> SearchAsync(ResourceSearchRequest request,CancellationToken ct=default)
+    {
+        LastTag=request.Tag;
+        return SearchAsync(request.Query,request.Category,request.GameVersion,request.Loader,request.Limit,request.Offset,ct);
+    }
     public Task<ModrinthSearchResponse> SearchAsync(string q,DownloadCategory category,string? game=null,string? loader=null,int limit=20,int offset=0,CancellationToken ct=default)
     {
         Searches++;LastQuery=q;LastLimit=limit;LastOffset=offset;
@@ -112,7 +117,7 @@ internal static class ResourceCenterChecks
         check("资源列表显示加载器、下载量和更新时间",item.LoadersText.Contains("Fabric")&&item.LoadersText.Contains("NeoForge")&&item.DownloadsText.Contains("亿")&&item.UpdatedText.Contains("2026-10-20"));
         check("项目图标使用真实图片数据",item.IconBytes?.Length>0&&fixture.Icons>0);
         check("中文名称保留英文原名，中文检索映射原项目",item.DisplayTitle=="钠"&&item.HasOriginalTitle&&item.Title=="Sodium"&&fixture.LastQuery=="sodium");
-        check("中文简介显示来源并保留原文",item.DescriptionText.Contains("中文简介")&&item.TranslationHint.Contains("MCIM")&&item.Description=="fixture original description");
+        check("中文简介显示翻译提示并保留原文",item.DescriptionText.Contains("中文简介")&&item.TranslationHint.Contains("在线翻译")&&item.Description=="fixture original description");
         capture("resources-list",true);
         var resultsScroll=window.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>c.Name=="ResourceResultsScroll");
         var searchPanel=window.GetVisualDescendants().OfType<Border>().Single(c=>c.Name=="ResourceSearchPanel");
@@ -164,6 +169,8 @@ internal static class ResourceCenterChecks
         vm.BackToResourcesCommand.Execute(null);vm.SelectedSource=DownloadViewModel.ModrinthSource;
         vm.SelectedCategory=vm.Categories.First(c=>c.Category==DownloadCategory.Modpack&&!c.IsSeparator);vm.Query="";Wait(vm.SearchCommand.ExecuteAsync(null));
         item=vm.Results.Single();Wait(vm.OpenResourceCommand.ExecuteAsync(item));
+        pump(40);
+        check("整合包首次进入即可使用底部安装按钮",vm.ResourcePrimaryCommand.CanExecute(null)&&window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="InstallResourceRelease").IsEffectivelyEnabled);
         check("整合包默认展示封面和介绍",vm.ShowsPackOverview&&vm.HasPackCover&&vm.PackDescription.Contains("探索")&&!vm.PackDescription.Contains("[]("));
         vm.ShowPackVersionsCommand.Execute(null);pump(50);check("整合包版本入口独立显示",vm.ShowsResourceVersions&&!vm.ShowsPackOverview);
         old=vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old");fixture.Downloaded.Clear();
@@ -179,6 +186,7 @@ internal static class ResourceCenterChecks
         vm.ShowPackVersionsCommand.Execute(null);vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old"));pump(50);
         check("重新进入项目从磁盘识别已安装整合包",vm.ResourceIsInstalled&&vm.ResourceInstallButtonText=="启动游戏");
         vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-new"));pump(50);
+        check("切换到未安装包版本刷新底部安装按钮",vm.ResourcePrimaryCommand.CanExecute(null)&&window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="InstallResourceRelease").IsEffectivelyEnabled);
         check("未安装的其他包版本仍显示安装",!vm.ResourceIsInstalled&&vm.ResourceInstallButtonText.StartsWith("安装"));
         vm.SelectResourceReleaseCommand.Execute(vm.ResourceReleaseGroups.SelectMany(g=>g.Releases).First(r=>r.Id=="pack-old"));
         Launcher.Application.Instances.InstanceDeletion.Delete(model.GameRoot,installedPack.InstanceId,installedPack.VersionId);model.TryUseGameRoot(model.GameRoot,out _);vm.RefreshInstalledResource();

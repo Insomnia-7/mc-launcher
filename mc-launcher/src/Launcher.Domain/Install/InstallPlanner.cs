@@ -26,7 +26,7 @@ public static class InstallPlanner
         if (version.Downloads?.Client is { } client && version.LauncherParentId is null)
         {
             Add(client.Url,
-                $"versions/{version.Id}/{version.Id}.jar",
+                version.ClientJarRelativePath,
                 client.Size, client.Sha1, DownloadKind.Client);
         }
 
@@ -42,7 +42,7 @@ public static class InstallPlanner
             allowed++;
 
             // 老式 natives（≤1.12）：natives 字典给分类器名，实际 jar 在 classifiers 里
-            if (lib.Natives is not null && lib.Natives.TryGetValue(ctx.OsName, out var classifier))
+            if (lib.NativeClassifier(ctx) is { } classifier)
             {
                 var artifact = lib.Downloads?.Classifiers?.GetValueOrDefault(classifier);
                 if (artifact is not null)

@@ -23,6 +23,13 @@ public sealed record HorizonCommandResult(int ExitCode, string Output, string Er
 public sealed partial class HorizonClient(HttpClient http, string dataRoot)
 {
     public string Root { get; } = Path.GetFullPath(Path.Combine(dataRoot, "horizon"));
+    public HorizonContent ContentClient {get;}=new(http);
+    public async Task<JsonElement> ContentApiAsync(HorizonBuild build,CancellationToken ct)
+    {
+        await ValidateBuildAsync(build,ct).ConfigureAwait(false);
+        using var api=await ApiAsync(build.Directory,ClientName,ct).ConfigureAwait(false);
+        return api.RootElement.TryGetProperty("content",out var content)?content.Clone():default;
+    }
     public static string ClientName => OperatingSystem.IsWindows() ? "horizon-client.exe" : "horizon-client";
     public static string PreparerName => OperatingSystem.IsWindows() ? "horizon-prepare.exe" : "horizon-prepare";
     public string GameDirectory(HorizonInstance instance) => Path.Combine(Root,"instances",SafeId(instance.Id));
@@ -194,11 +201,18 @@ public sealed partial class HorizonClient(HttpClient http, string dataRoot)
         catch{if(!process.HasExited)process.Kill(true);await process.WaitForExitAsync().ConfigureAwait(false);await Task.WhenAll(stdout,stderr).ConfigureAwait(false);throw;}
         return new(process.ExitCode,await stdout.ConfigureAwait(false),await stderr.ConfigureAwait(false));
     }
-    public async Task<IGameProcess> StartAsync(HorizonInstance instance,MicrosoftAccount account,CancellationToken ct)
+    public async Task<IGameProcess> StartAsync(HorizonInstance instance,MicrosoftAccount account,CancellationToken ct,
+        Func<CancellationToken,Task>? prepareResources=null)
     {
         await ValidateBuildAsync(instance.Build,ct).ConfigureAwait(false);
         using(var api=await ApiAsync(instance.Build.Directory,ClientName,ct).ConfigureAwait(false))RequireOptions(api.RootElement,"--resources","--game-dir","--home","--session-stdin");
-        if((await CheckAsync(instance.Build,ct).ConfigureAwait(false)).ExitCode!=0)throw new InvalidOperationException("请先准备此构建的游戏资源。");
+        if((await CheckAsync(instance.Build,ct).ConfigureAwait(false)).ExitCode!=0)
+        {
+            if(prepareResources is null)throw new InvalidOperationException("请先准备此构建的游戏资源。");
+            await prepareResources(ct).ConfigureAwait(false);
+            if((await CheckAsync(instance.Build,ct).ConfigureAwait(false)).ExitCode!=0)
+                throw new InvalidDataException("Horizon 资源完整性检查未通过。");
+        }
         var directory=GameDirectory(instance);Directory.CreateDirectory(directory);
         var start=StartInfo(instance.Build.Directory,ClientName,["--resources",Resources(instance.Build),"--game-dir",directory,"--home",directory,"--session-stdin"]);
         start.RedirectStandardInput=true;

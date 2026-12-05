@@ -37,6 +37,10 @@ public sealed class UpdateClient(HttpClient http, UpdateSignatureVerifier? signa
             var (document, signature) = await ReadSignedManifestAsync(resolved, ct).ConfigureAwait(false);
             manifest = _signatures.Verify(document, signature);
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new UpdateCheckResult(null, resolved, "连接更新源超时，请重试。", currentVersion, Failed: true);
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or UpdateManifestException or UnauthorizedAccessException)
         {
             return new UpdateCheckResult(null, resolved, $"更新验证失败：{ex.Message}", currentVersion, Failed: true);
@@ -93,12 +97,14 @@ public sealed class UpdateClient(HttpClient http, UpdateSignatureVerifier? signa
             var temporary = stagePath + ".part";
             try
             {
-                await using(var source = Uri.TryCreate(url, UriKind.Absolute, out var fileUri) && fileUri.IsFile
-                    ? File.OpenRead(fileUri.LocalPath) : await http.GetStreamAsync(url, ct).ConfigureAwait(false))
+                var isLocal = Uri.TryCreate(url, UriKind.Absolute, out var fileUri) && fileUri.IsFile;
+                using var deadline = isLocal ? null : CancellationTokenSource.CreateLinkedTokenSource(ct);
+                await using(var source = isLocal
+                    ? File.OpenRead(fileUri!.LocalPath) : await http.GetStreamAsync(url, ct).ConfigureAwait(false))
                 await using(var destination = File.Create(temporary))
                 {
                     var buffer = new byte[81920]; long received = 0; var last = System.Diagnostics.Stopwatch.StartNew(); int count;
-                    while((count = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    while((count = await ReadBodyAsync(source, buffer, ct, deadline).ConfigureAwait(false)) > 0)
                     {
                         received += count;
                         if(received > file.Size) throw new IOException("更新下载超过清单标注的大小，已停止下载。");
@@ -113,6 +119,10 @@ public sealed class UpdateClient(HttpClient http, UpdateSignatureVerifier? signa
                 }
                 ct.ThrowIfCancellationRequested();
                 File.Move(temporary, stagePath, overwrite: true);
+            }
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException("连接更新源超时，请重试。", ex);
             }
             finally { if(File.Exists(temporary)) File.Delete(temporary); }
             downloaded++;
@@ -154,11 +164,11 @@ public sealed class UpdateClient(HttpClient http, UpdateSignatureVerifier? signa
             throw new InvalidOperationException("不认识的更新地址。");
 
         var signatureUri = new UriBuilder(uri) { Path = uri.AbsolutePath + ".sig" }.Uri;
-        var document = await ReadBoundedAsync(await http.GetStreamAsync(uri, ct).ConfigureAwait(false), UpdateSignatureVerifier.MaxManifestBytes, ct);
+        var document = await ReadBoundedAsync(await http.GetStreamAsync(uri, ct).ConfigureAwait(false), UpdateSignatureVerifier.MaxManifestBytes, ct, remote: true);
         byte[] signature;
         try
         {
-            signature = await ReadBoundedAsync(await http.GetStreamAsync(signatureUri, ct).ConfigureAwait(false), UpdateSignatureVerifier.MaxSignatureBytes, ct);
+            signature = await ReadBoundedAsync(await http.GetStreamAsync(signatureUri, ct).ConfigureAwait(false), UpdateSignatureVerifier.MaxSignatureBytes, ct, remote: true);
         }
         catch (HttpRequestException ex)
         {
@@ -168,20 +178,36 @@ public sealed class UpdateClient(HttpClient http, UpdateSignatureVerifier? signa
         return (document, signature);
     }
 
-    private static async Task<byte[]> ReadBoundedAsync(Stream source, int limit, CancellationToken ct)
+    private async Task<byte[]> ReadBoundedAsync(Stream source, int limit, CancellationToken ct, bool remote = false)
     {
         await using (source)
         {
             using var result = new MemoryStream();
+            using var deadline = remote ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
             var buffer = new byte[8192];
             int count;
-            while ((count = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            while ((count = await ReadBodyAsync(source, buffer, ct, deadline).ConfigureAwait(false)) > 0)
             {
                 if (result.Length + count > limit) throw new UpdateManifestException("更新清单或签名超过大小限制。");
                 result.Write(buffer, 0, count);
             }
             return result.ToArray();
         }
+    }
+
+    private async ValueTask<int> ReadBodyAsync(Stream source, byte[] buffer, CancellationToken ct, CancellationTokenSource? deadline)
+    {
+        if (deadline is null)
+            return await source.ReadAsync(buffer, ct).ConfigureAwait(false);
+
+        // ResponseHeadersRead only applies the HTTP timeout through the headers.
+        deadline.CancelAfter(http.Timeout == Timeout.InfiniteTimeSpan ? TimeSpan.FromSeconds(60) : http.Timeout);
+        try { return await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new IOException("接收更新数据超时，请重试。", ex);
+        }
+        finally { deadline.CancelAfter(Timeout.InfiniteTimeSpan); }
     }
 
     /// <summary>文件地址可以是绝对的 http 地址，也可以是相对清单位置的路径。</summary>

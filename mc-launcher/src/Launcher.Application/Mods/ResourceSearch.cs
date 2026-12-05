@@ -8,5 +8,5 @@ public sealed record ResourceSearchRequest(string Query, DownloadCategory Catego
     ResourceSort Sort = ResourceSort.Popularity, int Limit = 20, int Offset = 0);
 public sealed record ResourceTag(string Id, string Name, string Group = "")
 {
-    public override string ToString() => Group.Length == 0 ? Name : $"{Group} · {Name}";
+    public override string ToString() => Group is "" or "类型" ? Name : $"{Group} · {Name}";
 }

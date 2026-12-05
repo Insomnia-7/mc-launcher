@@ -162,7 +162,8 @@ internal static partial class UiCheck
         State.Pending!.SetResult(State.Page(State.LastRequest!)); Pump(pending);
         Check("切换分类丢弃延迟返回的旧结果", browser.Results.Count == 20 && browser.Results.All(r => r.Category == DownloadCategory.Mod));
         State.CfConfigured = false; browser.SelectedSource = DownloadViewModel.CurseForgeSource;
-        Check("未配置 CF 可清楚提示并切源", browser.ShowsCurseForgeHint && browser.Status.Contains("Key") && !browser.IsBusy);
+        Check("未配置 CurseForge 时提示改用 Modrinth", browser.ShowsCurseForgeHint &&
+            browser.Status.Contains("Modrinth") && browser.Results.Count == 0 && !browser.IsBusy);
         State.CfConfigured = true; State.DenyCfSearch = true; browser.Query = "keyword";
         Pump(browser.SearchCommand.ExecuteAsync(null));
         Check("CF 无权限不伪造热门推荐", browser.Results.Count == 0 && browser.Status.Contains("不能调搜索"));

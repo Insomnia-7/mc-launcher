@@ -60,6 +60,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>当前耗时命令的取消源。只在「真正干活」期间存在，命令返回前一定清掉，别让它活过命令生命周期。</summary>
     private CancellationTokenSource? _runningCts;
 
+    private readonly IResourcePresentationClient _resourcePresentation;
+
     public MainViewModel(
         ILogger<MainViewModel> logger,
         ILogger<DownloadViewModel> downloadLogger,
@@ -88,6 +90,7 @@ public sealed partial class MainViewModel : ObservableObject
         IForgeInstaller forgeInstaller, INeoForgeInstaller neoForgeInstaller, IResourcePresentationClient presentation)
     {
         _logger = logger;
+        _resourcePresentation = presentation;
         _secretProtector = secretProtector;
         _modUpdateInstaller = modUpdateInstaller;
         _skins = skins;
@@ -121,6 +124,7 @@ public sealed partial class MainViewModel : ObservableObject
             loaderMeta, loaderInstaller, forgeInstaller, neoForgeInstaller, javaProvisioner, presentation);
 
         Download.InstancesChanged += RefreshInstances;
+        Download.IsInstalledResourceStarting=IsGameStarting;
         Download.LaunchInstalledResource=async id=>
         {
             RefreshInstances();
@@ -137,6 +141,7 @@ public sealed partial class MainViewModel : ObservableObject
         _versionMeta=meta;
         RefreshAccountChoices(selectCurrent: true);
         RefreshInstances();
+        if (AppPaths.DataRootFallbackNotice is { } dataRootNotice) StatusText = dataRootNotice;
         _logger.LogInformation("主视图初始化完成：{Count} 个版本，游戏目录 {GameRoot}", Instances.Count, GameRoot);
     }
 
@@ -1275,7 +1280,17 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private bool CanLaunch() => !IsBusy && !IsLoggingIn && SelectedInstance is not null;
+    private readonly HashSet<string> _startingGames=[];
+    public bool IsGameStarting(string id)=>_startingGames.Contains(id);
+    public bool IsSelectedGameStarting=>SelectedInstance is {} instance&&IsGameStarting(instance.InstanceId);
+    partial void LaunchingGamesChanged();
+    private void SetGameStarting(string id,bool starting)
+    {
+        if(starting)_startingGames.Add(id);else _startingGames.Remove(id);
+        OnPropertyChanged(nameof(IsSelectedGameStarting));LaunchCommand.NotifyCanExecuteChanged();
+        Download.RefreshInstalledResource();LaunchingGamesChanged();
+    }
+    private bool CanLaunch() => !IsBusy && !IsLoggingIn && SelectedInstance is not null&&!IsSelectedGameStarting;
 
     private Launcher.Domain.Launch.ServerAddress? _launchServer;
     public async Task LaunchIntoServerAsync(Launcher.Domain.Launch.ServerAddress address)
@@ -1307,6 +1322,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         DiagnosisText = string.Empty;
+        SetGameStarting(instance.InstanceId,true);
+        var processStarted=false;
         IsBusy = true;
 
         // 启动链路上的每一步（续期、读版本、找 Java、下载 Java、体检）都吃同一个 token
@@ -1364,7 +1381,6 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             if(PrepareAppearance is not null)await PrepareAppearance(instance.InstanceId,account is not null,cts.Token);
-            var jarVersionId = version.LauncherParentId ?? version.Id;
             var context = new LaunchContext(
                 PlayerName: account?.Name ?? (_library?.OfflineIdentity.Name ?? "Developer"),
                 Uuid: account?.Uuid ?? (_library?.OfflineIdentity.Uuid ?? LaunchContext.OfflineUuid("Developer")),
@@ -1375,7 +1391,7 @@ public sealed partial class MainViewModel : ObservableObject
                 GameDirectory: Path.Combine(GameRoot, "instances", instance.InstanceId, ".minecraft"),
                 AssetsRoot: Path.Combine(GameRoot, "assets"),
                 LibrariesRoot: Path.Combine(GameRoot, "libraries"),
-                ClientJarPath: Path.Combine(GameRoot, "versions", jarVersionId, jarVersionId + ".jar"),
+                ClientJarPath: Path.Combine(GameRoot, version.ClientJarRelativePath),
                 MemoryMb: settings.MemoryMb,
                 JvmPreset: settings.JvmPreset,
                 ExtraJvmArgs: settings.ExtraJvmArgs,
@@ -1428,6 +1444,7 @@ public sealed partial class MainViewModel : ObservableObject
             lock (_running) _running[version.Id] = process.Id;
             GameStarted?.Invoke(instance.InstanceId);
 
+            processStarted=true;
             _ = WatchStartupAsync(process, logPath, version.Id, GameRoot, instance.InstanceId);
         }
         catch (Exception ex) when (IsCancellation(ex))
@@ -1452,6 +1469,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (ReferenceEquals(_runningCts, cts)) _runningCts = null;
             IsBusy = false;
+            if(!processStarted)SetGameStarting(instance.InstanceId,false);
         }
     }
 
@@ -1479,7 +1497,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            await WatchStartupCoreAsync(process, logPath);
+            await WatchStartupCoreAsync(process, logPath,instanceId);
         }
         finally
         {
@@ -1489,13 +1507,14 @@ public sealed partial class MainViewModel : ObservableObject
                 if (_running.TryGetValue(versionId, out var pid) && pid == process.Id)
                     _running.Remove(versionId);
             }
+            await PlatformUi.RunOnUiAsync(()=>SetGameStarting(instanceId,false));
             RunningGamesChanged?.Invoke();
             try { if(process.HasExited)GameExited?.Invoke(gameRoot,instanceId); } catch(Exception ex) { _logger.LogWarning(ex,"退出后刷新游戏设置未完成"); }
             process.Dispose();
         }
     }
 
-    private async Task WatchStartupCoreAsync(IGameProcess process, string logPath)
+    private async Task WatchStartupCoreAsync(IGameProcess process, string logPath,string instanceId)
     {
         var windowShown=false;
         int exitCode;
@@ -1506,10 +1525,10 @@ public sealed partial class MainViewModel : ObservableObject
                 if(!windowShown&&process.TryShowWindow())
                 {
                     windowShown=true;
-                    await PlatformUi.RunOnUiAsync(()=>StatusText="游戏窗口已打开 · 日志："+logPath);
+                    await PlatformUi.RunOnUiAsync(()=>{SetGameStarting(instanceId,false);StatusText="游戏窗口已打开 · 日志："+logPath;});
                     break;
                 }
-                await Task.Delay(TimeSpan.FromSeconds(2));
+                await Task.Delay(TimeSpan.FromMilliseconds(200));
             }
             exitCode=await process.WaitForExitAsync();
         }

@@ -20,7 +20,7 @@ namespace Launcher.Infrastructure.Processes;
 /// 写成 UTF-8 时 java 读到的中文 classpath 条目是乱码，客户端 jar 那条直接失效，报
 /// 「启动失败：缺少类：net.minecraft.client.main.Main」。</item>
 /// </list>
-/// argfile 路径优先放日志目录旁边，出问题能直接看到当时到底传了什么；
+/// argfile 仅保存允许落盘的 JVM 参数，随本次游戏进程退出清理；
 /// 该目录不可写（Program Files 安装、只读磁盘、受限令牌）时依次退到 TEMP、当前目录，
 /// 不让"写不了日志"这种小事把整个启动堵死。
 /// </summary>
@@ -42,9 +42,9 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
         if (!Directory.Exists(plan.WorkingDirectory)) Directory.CreateDirectory(plan.WorkingDirectory);
 
         var arguments = DirectArguments(plan);
-        var useArgFile = SupportsArgFile(plan.JavaPath) && NeedsArgFile(plan.JavaPath, arguments);
-
-        var (argFilePath, effectiveLogPath) = PrepareWritableFiles(plan, logFilePath, useArgFile);
+        var useArgFile = NeedsArgFile(plan.JavaPath, arguments) && SupportsArgFile(plan.JavaPath);
+        if (useArgFile && plan.DirectJvmArgumentCount == plan.JvmArguments.Count)
+            throw new InvalidOperationException("启动命令过长，且没有可以写入临时参数文件的 JVM 参数。");
 
         var startInfo = new ProcessStartInfo(plan.JavaPath)
         {
@@ -57,28 +57,38 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
             StandardErrorEncoding = Encoding.UTF8,
         };
 
-        if (argFilePath is not null)
-        {
-            startInfo.ArgumentList.Add("@" + argFilePath);
-        }
-        else
-        {
-            // Java 8 及更老不认 @argfile（JDK 9 才引入），只能一条条塞。
-            // 1.12.2 / 1.7.10 这类必须用 Java 8 的版本以前会直接报
-            // 「找不到或无法加载主类 @...args.txt」，就是这里。
-            // 命令行还在 32767 以内时也走这条：宽字符直传，中文路径天然不会坏。
-            foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
-        }
-
         if (environment is not null)
         {
             foreach (var (key, value) in environment) startInfo.Environment[key] = value;
         }
 
-        var process = System.Diagnostics.Process.Start(startInfo)
-                      ?? throw new InvalidOperationException("无法启动 Java 进程：Process.Start 返回 null");
+        var (argFilePath, effectiveLogPath) = PrepareWritableFiles(plan, logFilePath, useArgFile);
+        System.Diagnostics.Process process;
+        try
+        {
+            if (argFilePath is null)
+            {
+                foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+            }
+            else
+            {
+                foreach (var argument in plan.JvmArguments.Take(plan.DirectJvmArgumentCount))
+                    startInfo.ArgumentList.Add(argument.StartsWith('@') ? "@" + argument : argument);
+                startInfo.ArgumentList.Add("@" + argFilePath);
+                startInfo.ArgumentList.Add(plan.MainClass);
+                foreach (var argument in plan.GameArguments) startInfo.ArgumentList.Add(argument);
+            }
 
-        return new GameProcess(process, effectiveLogPath);
+            process = System.Diagnostics.Process.Start(startInfo)
+                      ?? throw new InvalidOperationException("无法启动 Java 进程：Process.Start 返回 null");
+        }
+        catch
+        {
+            DeleteArgFile(argFilePath);
+            throw;
+        }
+
+        return new GameProcess(process, effectiveLogPath, argFilePath);
     }
 
     /// <summary>最终要交给 java 的参数序列：JVM 参数 → 主类 → 游戏参数。</summary>
@@ -110,7 +120,7 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
     /// </summary>
     public static byte[] ArgFileBytes(LaunchPlan plan)
     {
-        var content = plan.ToArgFileContent();
+        var content = plan.ToJvmArgFileContent();
         if (OperatingSystem.IsWindows() && ArgFileEncoding.TryEncodeAnsi(content) is { } ansi) return ansi;
         return Utf8WithoutBom.GetBytes(content);
     }
@@ -144,6 +154,7 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
 
         foreach (var candidate in candidates)
         {
+            string? ownedArgPath = null;
             try
             {
                 var directory = Path.GetDirectoryName(candidate);
@@ -152,17 +163,19 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
                 // 先真建一次日志文件证明这个目录可写（GameProcess 会以 FileMode.Create 重开它）
                 using (new FileStream(candidate, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { }
 
-                string? argPath = null;
                 if (argFileBytes is not null)
                 {
-                    argPath = Path.ChangeExtension(candidate, ".args.txt");
-                    File.WriteAllBytes(argPath, argFileBytes);
+                    var argPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(candidate))!, $"fangyu-{Guid.NewGuid():N}.args.txt");
+                    using var file = new FileStream(argPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    ownedArgPath = argPath;
+                    file.Write(argFileBytes);
                 }
 
-                return (argPath, candidate);
+                return (ownedArgPath, candidate);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
             {
+                DeleteArgFile(ownedArgPath);
                 failures.Add($"{candidate}: {ex.Message}");
             }
         }
@@ -171,15 +184,33 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
             "所有候选位置都写不了启动参数文件：" + Environment.NewLine + string.Join(Environment.NewLine, failures));
     }
 
+    private static void DeleteArgFile(string? path)
+    {
+        if (path is null) return;
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("无法清理临时 Java 参数文件：{0}", ex.Message);
+        }
+    }
+
     private sealed class GameProcess : IGameProcess
     {
         private readonly System.Diagnostics.Process _process;
         private readonly StreamWriter? _log;
         private readonly object _writeLock = new();
 
-        public GameProcess(System.Diagnostics.Process process, string logFilePath)
+        private readonly string? _argFilePath;
+
+        public GameProcess(System.Diagnostics.Process process, string logFilePath, string? argFilePath)
         {
             _process = process;
+            _argFilePath = argFilePath;
+            if (argFilePath is not null)
+            {
+                process.Exited += (_, _) => DeleteArgFile(argFilePath);
+                process.EnableRaisingEvents = true;
+            }
 
             // 日志写不了不是致命错误：照样把游戏跑起来，只是没有落盘日志
             try
@@ -211,6 +242,7 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
         public async Task<int> WaitForExitAsync(CancellationToken ct = default)
         {
             await _process.WaitForExitAsync(ct).ConfigureAwait(false);
+            DeleteArgFile(_argFilePath);
             _process.WaitForExit(); // Drain redirected output before diagnosing the final log.
             Write($"[Fangyu] Game process exited with code {_process.ExitCode}.");
             return _process.ExitCode;
@@ -230,7 +262,11 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
 
         public void Dispose()
         {
-            try { _process.WaitForExit(2000); } catch (Exception) { /* 忽略 */ }
+            try
+            {
+                if (_process.WaitForExit(2000)) DeleteArgFile(_argFilePath);
+            }
+            catch (Exception) { /* 忽略 */ }
             lock (_writeLock) _log?.Dispose();
             _process.Dispose();
         }

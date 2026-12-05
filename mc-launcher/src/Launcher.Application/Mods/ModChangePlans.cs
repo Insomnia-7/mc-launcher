@@ -174,13 +174,7 @@ public sealed class ModChangePlans(ModInstallService modrinth,CurseForgeInstallS
                 var existing=await ModInstallExecutor.FindExistingAsync(plan,dependency,DownloadCategory.Mod,ct).ConfigureAwait(false);
                 if(existing is not null)
                 {
-                    if(existing.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase)&&!candidate.FileName.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("必需前置已停用，请先启用："+Path.GetFileName(existing));
-                    if(dependency.RequiresExactVersion)
-                    {
-                        var hash=await ModSourceStore.HashAsync(existing,ct).ConfigureAwait(false);var origin=ModSourceStore.Load(directory).GetValueOrDefault(Path.GetFileName(existing));
-                        var matches=dependency.Entry.Sha1 is {Length:>0} expected?hash.Equals(expected,StringComparison.OrdinalIgnoreCase):origin is not null&&origin.VersionId==dependency.Origin.VersionId&&origin.Sha1.Equals(hash,StringComparison.OrdinalIgnoreCase);
-                        if(!matches)throw new InvalidOperationException("已安装前置不满足指定版本，请一并选择更新："+Path.GetFileName(existing));
-                    }
+                    await ModInstallExecutor.ValidateDependencyAsync(existing, dependency, !candidate.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), ct).ConfigureAwait(false);
                     continue;
                 }
                 var first=!output.ContainsKey(dependency.Entry.RelativePath);Add(dependency);

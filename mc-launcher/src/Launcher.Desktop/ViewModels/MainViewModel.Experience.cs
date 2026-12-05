@@ -114,8 +114,8 @@ public sealed partial class MainViewModel
         foreach(var task in _tasks.List().Where(t=>t.State==DurableTaskState.Completed&&t.Request.Kind=="version"&&t.Request.GameRoot==GameRoot))
             if(task.Request.Arguments.TryGetValue("loader",out var loader)&&loader=="Vanilla"&&task.Request.Arguments.TryGetValue("game",out var version)&&File.Exists(Path.Combine(GameRoot,"versions",version,version+".json"))&&InstanceMetadata.TryRead(GameRoot,version) is null)
                 Launcher.Application.Instances.InstanceRegistry.RegisterStandaloneVersion(GameRoot,version);
-        AutoContinueDownloads = ExperienceFiles.Read<QueuePreferences>(Path.Combine(AppPaths.DataDirectory,"download-queue.json"))?.AutoContinue ?? true;
-        _tasks.AutoContinue = AutoContinueDownloads;
+        _tasks.AutoContinue = ExperienceFiles.Read<QueuePreferences>(Path.Combine(AppPaths.DataDirectory,"download-queue.json"))?.AutoContinue ?? true;
+        AutoContinueDownloads = _tasks.AutoContinue;
         InitializePackWorkbench();
         InitializeSettingsSync();
         foreach(var task in _tasks.List())_noticeTaskStates[task.Id]=task.State;

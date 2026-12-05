@@ -78,7 +78,7 @@ public sealed class CurseForgePackSource : IModpackSource
 
     /// <summary>
     /// 把项目 / 文件 ID 换成真实下载地址。每个文件两个请求（项目分类 + 下载地址），6 并发。
-    /// 单个文件解析失败只跳过它，不让整包导入失败。
+    /// 所有必需文件都必须有下载地址。
     /// </summary>
     public async Task<IReadOnlyList<ModpackFile>> ResolveFilesAsync(
         IProgress<ModpackImportProgress>? progress = null,
@@ -99,6 +99,7 @@ public sealed class CurseForgePackSource : IModpackSource
         progress?.Report(ModpackImportProgress.Of(stage, 0, $"共 {references.Count} 个文件"));
 
         var resolved = new ModpackFile?[references.Count];
+        var failures = new string?[references.Count];
         var completed = 0;
 
         var options = new ParallelOptions
@@ -141,14 +142,16 @@ public sealed class CurseForgePackSource : IModpackSource
                         [url],
                         true) { SourceProjectId = reference.ProjectId.ToString(), SourceFileId = reference.FileId.ToString() };
                 }
+                else failures[index] = "没有可用的下载地址";
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // 文件被作者删了、作者关闭第三方分发、分类查询 404——都只影响这一个文件
+                failures[index] = ex is HttpRequestException { StatusCode: { } status }
+                    ? $"HTTP {(int)status}" : ex.GetType().Name;
             }
             finally
             {
@@ -158,14 +161,15 @@ public sealed class CurseForgePackSource : IModpackSource
             }
         }).ConfigureAwait(false);
 
-        var files = resolved.Where(f => f is not null).Select(f => f!).ToList();
-        if (files.Count == 0)
+        var missing = Enumerable.Range(0, references.Count).Where(i => resolved[i] is null).ToArray();
+        if (missing.Length > 0)
         {
+            var examples = missing.Take(8).Select(i => $"{references[i].ProjectId}/{references[i].FileId}（{failures[i]}）");
             throw new InvalidOperationException(
-                $"整合包的 {references.Count} 个文件一个都没解析出来：检查 API Key 是否有效，或这些文件是否已被作者删除");
+                $"CurseForge 整合包有 {missing.Length}/{references.Count} 个必需文件无法解析：{string.Join("、", examples)}");
         }
 
-        return files;
+        return resolved.Select(file => file!).ToArray();
     }
 
     /// <summary>

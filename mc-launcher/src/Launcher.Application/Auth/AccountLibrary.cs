@@ -17,7 +17,7 @@ public sealed class AccountLibrary
     /// <summary>多账号存档文件名。</summary>
     public const string FileName = "accounts.json";
 
-    /// <summary>旧版单账号存档：只在没有 accounts.json 时读一次，读完不删（回退旧版本还能用）。</summary>
+    /// <summary>旧版单账号存档。迁移成功后清除其中的凭据。</summary>
     public const string LegacyFileName = "account.json";
 
     /// <summary>
@@ -35,6 +35,7 @@ public sealed class AccountLibrary
     private readonly List<MicrosoftAccount> _accounts;
     private readonly ReadOnlyCollection<MicrosoftAccount> _view;
     private OfflineIdentity _offline;
+    private bool _readFailed;
 
     // 存的是 uuid 而不是对象引用：Removed/替换后不会留下指向旧对象的幽灵选中项
     private string? _selectedUuid;
@@ -62,13 +63,13 @@ public sealed class AccountLibrary
     public OfflineIdentity OfflineIdentity => _offline;
 
     /// <summary>Independent editable snapshot; callers can save it before publishing a UI state change.</summary>
-    public AccountLibrary Copy() => new([.. _accounts], _selectedUuid, _offline.Name);
+    public AccountLibrary Copy() => new([.. _accounts], _selectedUuid, _offline.Name) { _readFailed = this._readFailed };
 
     public static string PathFor(string dataDirectory) => Path.Combine(dataDirectory, FileName);
 
     /// <summary>
     /// 读账号簿。优先 accounts.json；没有就尝试从旧 account.json 迁移（此时会顺手落盘一次）。
-    /// 传了 <paramref name="protector"/> 且存档带加密前缀时会尝试解密；解不开等同于没有存档。
+    /// 用 <paramref name="protector"/> 解密已有存档。读取失败时仍可使用离线身份，并禁止覆盖原库。
     /// 任何 IO / JSON 异常都吞掉并返回空库，绝不把异常抛给调用方。
     /// </summary>
     public static AccountLibrary Load(string dataDirectory, ISecretProtector? protector = null)
@@ -76,51 +77,59 @@ public sealed class AccountLibrary
         var accounts = new List<MicrosoftAccount>();
         string? selectedUuid = null;
         var offlineName = OfflineIdentityFactory.DefaultName;
-        var migratedFromLegacy = false;
+        MicrosoftAccount? legacy = null;
         var encryptOnLoad = false;
+        var readFailed = false;
 
         try
         {
-            var path = PathFor(dataDirectory);
-            if (File.Exists(path))
+            var file = ReadAccountsFile(PathFor(dataDirectory), protector, out var wasPlaintext);
+            readFailed = file is null;
+            if (file is not null)
             {
-                var file = ReadAccountsFile(path, protector, out var wasPlaintext);
-                if (file is not null)
+                foreach (var stored in file.Accounts ?? [])
                 {
-                    foreach (var stored in file.Accounts ?? [])
-                    {
-                        var account = stored?.ToAccount();
-                        if (IsUsable(account)) Merge(accounts, account!);
-                    }
+                    var account = stored?.ToAccount();
+                    if (IsUsable(account)) Merge(accounts, account!);
+                }
 
-                    encryptOnLoad = wasPlaintext && protector is not null;
-                    selectedUuid = file.Selected;
-                    offlineName = file.OfflineName ?? offlineName;
-                }
+                encryptOnLoad = wasPlaintext && protector is not null;
+                selectedUuid = file.Selected;
+                offlineName = file.OfflineName ?? offlineName;
             }
-            else
+        }
+        catch (Exception ex) when ((ex is FileNotFoundException or DirectoryNotFoundException) && !File.Exists(PathFor(dataDirectory)))
+        {
+            legacy = ReadLegacyAccount(dataDirectory);
+            if (legacy is not null)
             {
-                var legacy = ReadLegacyAccount(dataDirectory);
-                if (legacy is not null)
-                {
-                    Merge(accounts, legacy);
-                    selectedUuid = legacy.Uuid;
-                    migratedFromLegacy = true;
-                }
+                Merge(accounts, legacy);
+                selectedUuid = legacy.Uuid;
             }
         }
         catch
         {
-            // 权限不足、JSON 写坏、磁盘拔了……都当成"没登录过"，不让它挡住启动
+            readFailed = true;
         }
 
-        var library = new AccountLibrary(accounts, selectedUuid, offlineName);
+        var library = new AccountLibrary(accounts, selectedUuid, offlineName) { _readFailed = readFailed };
 
-        if (migratedFromLegacy || encryptOnLoad)
+        if (!readFailed)
         {
-            // 两种情况要顺手重写一次：① 从旧 account.json 迁过来；② 明文存档遇到了可用的加密器（升到密文）。
-            // 写盘失败不影响本次内存态，下次启动再试。
-            try { library.Save(dataDirectory, protector); } catch { /* 下次启动再迁 */ }
+            try
+            {
+                if (legacy is not null || encryptOnLoad) library.Save(dataDirectory, protector);
+                if (protector is not null)
+                {
+                    legacy ??= ReadLegacyAccount(dataDirectory);
+                    if (legacy is not null && library.Find(legacy.Uuid) is not null &&
+                        ReadAccountsFile(PathFor(dataDirectory), protector, out var plaintext) is { } verified &&
+                        !plaintext && (verified.Accounts ?? []).Any(stored => stored?.ToAccount() is { } account &&
+                            IsUsable(account) && account.Uuid.Equals(legacy.Uuid, StringComparison.OrdinalIgnoreCase)))
+                        File.Delete(Path.Combine(dataDirectory, LegacyFileName));
+                }
+            }
+            catch { /* 保留旧凭据，下次启动重试。 */ }
         }
 
         return library;
@@ -154,6 +163,8 @@ public sealed class AccountLibrary
     /// </summary>
     public void Save(string dataDirectory, ISecretProtector? protector = null)
     {
+        if (_readFailed)
+            throw new InvalidOperationException("原账号库读取失败。请恢复文件访问或解锁系统凭据后重新启动，再保存账号。");
         Directory.CreateDirectory(dataDirectory);
 
         var payload = new AccountsFile(

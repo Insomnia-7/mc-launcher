@@ -167,7 +167,8 @@ public sealed partial class MainWindow
     {
         "home" => "HomeNav",
         "showcase" => "ShowcaseNav",
-        "library" or "detail" or "horizon" => "LibraryNav",
+        "library" or "detail" => "LibraryNav",
+        "horizon" => "RustNav",
         "discover" => "DiscoverNav",
         "multiplayer" => "MultiplayerNav",
         "network" => "NetworkNav",
