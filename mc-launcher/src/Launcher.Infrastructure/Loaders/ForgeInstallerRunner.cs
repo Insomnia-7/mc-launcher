@@ -32,11 +32,15 @@ public sealed class ForgeInstallerRunner(
         var versionId = $"{minecraftVersion}-forge-{forgeVersion}";
         var versionJson = Path.Combine(gameRoot, "versions", versionId, versionId + ".json");
 
-        if (File.Exists(versionJson))
+        if (InstallerArtifacts.HasVersionJson(versionJson, versionId))
         {
             progress?.Report(ModpackImportProgress.Of($"Forge {forgeVersion} 已安装", 100, versionId));
             return versionId;
         }
+
+        // 记下盘上原有的产物：后面 installer 跑挂或写坏时，只清本次自己写出来的那份，
+        // 不动旧布局（如 1.12.2-forge1.12.2-…）或别的版本 id 留下的文件。
+        var previousVersionJson = InstallerArtifacts.VersionJsonState.Capture(versionJson);
 
         Directory.CreateDirectory(gameRoot);
 
@@ -106,6 +110,13 @@ public sealed class ForgeInstallerRunner(
         startInfo.ArgumentList.Add(jarPath);
         startInfo.ArgumentList.Add("--installClient");
         startInfo.ArgumentList.Add(Path.GetFullPath(gameRoot));
+        // 镜像：installer 会先走它、失败再回落官方（t17/t18 实测 mirror-first + fallback）。
+        // 镜像关掉（MCLAUNCHER_LOADER_MIRROR=off）时不传，保持原行为。
+        if (LoaderMirror.Enabled)
+        {
+            startInfo.ArgumentList.Add("--mirror");
+            startInfo.ArgumentList.Add(LoaderMirror.UstcBase);
+        }
 
         using var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) =>
@@ -133,7 +144,7 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             string tail;
             lock (output) tail = Tail(output.ToString(), 12);
             throw new TimeoutException(
@@ -144,13 +155,13 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             throw;
         }
 
-        if (process.ExitCode != 0 || !File.Exists(versionJson))
+        if (process.ExitCode != 0)
         {
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             var tail = Tail(output.ToString(), 20);
             throw new InvalidOperationException(
                 $"Forge installer 失败（exit {process.ExitCode}）"
@@ -158,6 +169,7 @@ public sealed class ForgeInstallerRunner(
                 + Environment.NewLine + tail);
         }
 
+        InstallerArtifacts.CheckInstalledVersion("Forge", versionId, versionJson, previousVersionJson);
         progress?.Report(ModpackImportProgress.Of($"Forge {forgeVersion} 安装完成", 100, versionId));
         return versionId;
     }
@@ -165,7 +177,7 @@ public sealed class ForgeInstallerRunner(
     private async Task DownloadInstallerLibrariesAsync(string jarPath, string gameRoot, string forgeVersion,
         IProgress<ModpackImportProgress>? progress, CancellationToken ct)
     {
-        var entries = new Dictionary<string, DownloadEntry>(StringComparer.OrdinalIgnoreCase);
+        var files = new Dictionary<string, MirrorFile>(StringComparer.OrdinalIgnoreCase);
         using (var archive = ZipFile.OpenRead(jarPath))
         {
             foreach (var name in new[] { "install_profile.json", "version.json" })
@@ -184,23 +196,24 @@ public sealed class ForgeInstallerRunner(
                         continue;
                     if (Path.IsPathRooted(artifact.Path))
                         throw new InvalidDataException($"Forge 依赖路径必须是相对路径：{artifact.Path}");
-                    var path = LongPath.Combine("libraries", artifact.Path);
-                    entries.TryAdd(path, new DownloadEntry(artifact.Url, path, artifact.Size, artifact.Sha1, DownloadKind.Library));
+                    files.TryAdd(artifact.Path, new MirrorFile(artifact.Path, artifact.Url, artifact.Size, artifact.Sha1));
                 }
             }
         }
 
-        if (entries.Count == 0) return;
+        if (files.Count == 0) return;
         var stage = $"下载 Forge {forgeVersion} 依赖";
-        progress?.Report(ModpackImportProgress.Of(stage, 0, $"{entries.Count} 个文件"));
-        await downloader.DownloadAsync(entries.Values.ToArray(), gameRoot,
-            progress is null ? null : new LibraryProgress(progress, stage), ct).ConfigureAwait(false);
-    }
-
-    private sealed class LibraryProgress(IProgress<ModpackImportProgress> progress, string stage) : IProgress<DownloadProgress>
-    {
-        public void Report(DownloadProgress value) => progress.Report(ModpackImportProgress.Of(stage, value.Percent,
-            $"{value.CompletedFiles}/{value.TotalFiles} · {value.CurrentFile}"));
+        progress?.Report(ModpackImportProgress.Of(stage, 0, $"{files.Count} 个文件"));
+        var result = await LoaderMirror.PrefetchAsync(downloader, gameRoot, files.Values.ToArray(), progress, stage, ct)
+            .ConfigureAwait(false);
+        if (result.Failures.Count > 0)
+        {
+            // 预下载只是优化：installer 自己还会补下，这里抛给调用方降级成告警。
+            var detail = $"{result.Failures.Count}/{files.Count} 个依赖没预置成功：{result.Failures[0]}";
+            if (result.Aborted)
+                detail += $"（连续 {LoaderMirror.MaxConsecutiveFailures} 个失败已提前中止，剩余 {result.NotAttempted} 个未尝试）";
+            throw new IOException(detail);
+        }
     }
 
     /// <summary>

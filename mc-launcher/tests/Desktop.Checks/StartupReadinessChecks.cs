@@ -35,9 +35,12 @@ internal static class StartupReadinessChecks
         var isolatedData = Path.GetFullPath(Path.Combine(root, "data"));
         if (!string.Equals(Path.GetFullPath(AppPaths.DataDirectory), isolatedData, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Startup fixtures require the isolated test data directory.");
-        var accounts = AccountLibrary.Load(AppPaths.DataDirectory);
+        // 和 App 启动时用同一个保护器读写账号簿：应用可能在别处已经把 accounts.json 加密落盘（MCLA1），
+        // 这里不带保护器去 Load 会读不懂 → readFailed → Save 抛「原账号库读取失败…」，属时序型 flaky。
+        var protector = Launcher.Infrastructure.Security.DpapiSecretProtector.TryCreate();
+        var accounts = AccountLibrary.Load(AppPaths.DataDirectory, protector);
         accounts.AddOrUpdate(new MicrosoftAccount("00112233445566778899aabbccddeeff", "StartupFixture", "fixture", "fixture", DateTimeOffset.UtcNow.AddDays(1)));
-        accounts.Save(AppPaths.DataDirectory);
+        accounts.Save(AppPaths.DataDirectory, protector);
         // A local texture response is held independently of the profile response.
         using var server = new TcpListener(IPAddress.Loopback, 0);
         server.Start();
@@ -60,7 +63,7 @@ internal static class StartupReadinessChecks
         using var services = LauncherServices.Create(s => s.AddSingleton<ISkinService>(skin));
         var model = services.GetRequiredService<MainViewModel>();
         model.SelectedMotion = model.MotionChoices.Single(x => x.Id == "smooth");
-        var main = new MainWindow { DataContext = model };
+        var main = StartupChecks.NewWindow(model);
         var lifetime = new ClassicDesktopStyleApplicationLifetime();
         var openedWithAvatar = false;
         main.Opened += (_, _) => openedWithAvatar = model.HasSkinHead;
@@ -84,7 +87,9 @@ internal static class StartupReadinessChecks
             var home = main.FindControl<Button>("HomeNav")!;
             check("导航入场期间高亮条不跟随负位移而被裁短", ((TranslateTransform)selection.RenderTransform!).X >= 0 && Math.Abs(selection.Width - home.Bounds.Width) < 0.1);
             await main.StartupEntranceCompletion;
-            check("启动完成后导航高亮保持完整宽度", selection.Width > 180 && !splash.IsVisible);
+            // 不再写死「> 180 像素」：侧栏宽度随窗口/紧凑布局变化，这里只断言高亮条仍与导航项同宽且非零。
+            Console.WriteLine($"[info] 导航高亮宽度 {selection.Width:F1} / 导航项 {home.Bounds.Width:F1}（窗口 {main.Bounds.Width:F0}x{main.Bounds.Height:F0}）");
+            check("启动完成后导航高亮保持完整宽度", selection.Width > 0 && Math.Abs(selection.Width - home.Bounds.Width) < 0.1 && !splash.IsVisible);
         }
         finally { skin.Release.Set(); releaseTexture.TrySetResult(); main.Close(); splash.Close(); }
 
@@ -94,7 +99,7 @@ internal static class StartupReadinessChecks
             using var caseServices = LauncherServices.Create(s => s.AddSingleton<ISkinService>(fixture));
             var caseModel = caseServices.GetRequiredService<MainViewModel>();
             caseModel.SelectedMotion = caseModel.MotionChoices.Single(x => x.Id == "off");
-            var window = new MainWindow { DataContext = caseModel };
+            var window = StartupChecks.NewWindow(caseModel);
             var desktop = new ClassicDesktopStyleApplicationLifetime();
             StartupLogoWindow.BeforeMainWindow(desktop, window);
             var logo = desktop.MainWindow!; logo.Show();

@@ -2,6 +2,14 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
     <StackPanel Spacing="16">
       <TextBlock Text="只检查当前游戏，诊断包会隐藏账号凭据与个人路径。" Classes="muted" TextWrapping="Wrap"/>
+      <Border x:Name="ModCheckBypassCard" Classes="card" IsVisible="{Binding ShowsModCheckBypass}" Padding="18">
+        <StackPanel Spacing="10">
+          <TextBlock Text="启动前检查拦住了这次启动" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ModCheckBypassConsequence}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ModCheckBypassScope}" Classes="muted" TextWrapping="Wrap"/>
+          <Button x:Name="ForceLaunchSkippingModCheckButton" Command="{Binding ForceLaunchSkippingModCheckCommand}" Content="仍然启动（跳过启动前检查）" HorizontalAlignment="Left"/>
+        </StackPanel>
+      </Border>
       <Border Classes="card" Padding="18">
         <StackPanel Spacing="12">
           <TextBlock Text="游戏文件修复" FontSize="20" FontWeight="SemiBold"/>

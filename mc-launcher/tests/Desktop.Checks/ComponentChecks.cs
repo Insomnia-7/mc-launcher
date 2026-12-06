@@ -16,6 +16,21 @@ using Launcher.Desktop.Views;
 internal static class ComponentChecks
 {
     private static T Part<T>(Control control,string name) where T:Control => control.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+
+    /// <summary>
+    /// 轮询到条件成立或超时。动画中间态是时序的：固定 Delay 之后单点采样必然 flaky
+    /// （跑得快时已经到终态、慢时还没开始），只有轮询才既确定又不放松语义。
+    /// </summary>
+    private static async Task<bool> WaitUntilAsync(Func<bool> condition, int budgetMs = 600, int intervalMs = 10)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(budgetMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition()) return true;
+            await Task.Delay(intervalMs);
+        }
+        return condition();
+    }
     public static void Run(MainViewModel model,Window main,MultiplayerFixture network,Action<int> pump,Action<string,bool> check,Action<string,bool> capture)
     {
         void Wait(Task task){var clock=Stopwatch.StartNew();while(!task.IsCompleted&&clock.ElapsedMilliseconds<5000)pump(10);task.GetAwaiter().GetResult();pump(30);}
@@ -113,10 +128,11 @@ internal static class ComponentChecks
         model.OpenAccountsCommand.Execute(null);
         await Task.Delay(35);
         var dialog=Part<AnimatedDialog>(main,"AccountsDialog");var surface=dialog.Surface!;
-        for(var frame=0;frame<15&&surface.Opacity==0;frame++)await Task.Delay(10);
+        var dialogIntermediate = await WaitUntilAsync(() => dialog.IsVisible && surface.Opacity > 0 && surface.Opacity < 1 &&
+            surface.RenderTransform!.Value.M11 > 0.97 && surface.RenderTransform.Value.M11 < 1);
         Console.WriteLine($"dialog open={dialog.IsOpen} visible={dialog.IsVisible} opacity={surface.Opacity} matrix={surface.RenderTransform?.Value} scrim={dialog.ScrimOpacity} motion={MotionPreferences.Enabled}");
-        Check("原生弹窗主体存在透明度和缩放中间帧",dialog.IsVisible&&surface.Opacity>0&&surface.Opacity<1&&surface.RenderTransform!.Value.M11>0.97&&surface.RenderTransform.Value.M11<1);
-        Check("原生遮罩正在独立淡入",dialog.ScrimOpacity>0&&dialog.ScrimOpacity<=1);
+        Check("原生弹窗主体存在透明度和缩放中间帧",dialogIntermediate);
+        Check("原生遮罩正在独立淡入",await WaitUntilAsync(() => dialog.ScrimOpacity>0&&dialog.ScrimOpacity<=1));
         await Task.Delay(240);
         Check("原生弹窗完成后清理过渡并归位",surface.Opacity==1&&surface.RenderTransform!.Value.IsIdentity&&surface.Transitions is null);
         model.CloseAccountsCommand.Execute(null);
@@ -132,14 +148,16 @@ internal static class ComponentChecks
         var popupWindow=new Window{Width=350,Height=200,Content=trigger};popupWindow.Show();await Task.Delay(100);
         Check("Tooltip 全局延迟为 450ms",ToolTip.GetShowDelay(trigger)==450);
         ToolTip.SetIsOpen(trigger,true);await Task.Delay(30);
-        for(var frame=0;frame<15&&tip.Opacity==0;frame++)await Task.Delay(10);
-        Check("原生 Tooltip 使用淡入和 4px 位移",tip.Opacity>0&&tip.Opacity<1&&tip.RenderTransform!.Value.M32>0&&tip.RenderTransform.Value.M32<4);
+        Check("原生 Tooltip 使用淡入和 4px 位移",await WaitUntilAsync(() => tip.Opacity>0&&tip.Opacity<1&&
+            tip.RenderTransform!.Value.M32>0&&tip.RenderTransform.Value.M32<4));
         await Task.Delay(180);Check("Tooltip 140ms 后完全可见",tip.Opacity==1&&Math.Abs(tip.RenderTransform!.Value.M32)<0.001);
         ToolTip.SetIsOpen(trigger,false);await Task.Delay(30);Check("Tooltip 卸载清理过渡",tip.Transitions is null&&tip.RenderTransform is null&&tip.Opacity==1);
         model.SelectedMotion=model.MotionChoices.Single(m=>m.Id=="off");ToolTip.SetIsOpen(trigger,true);await Task.Delay(20);Check("减少动画 Tooltip 直接呈现",tip.Opacity==1&&tip.RenderTransform is null);ToolTip.SetIsOpen(trigger,false);popupWindow.Close();
         model.Toasts.Clear();model.SelectedMotion=model.MotionChoices.Single(m=>m.Id=="smooth");model.Toasts.Show("通知入场和手动退场");await Task.Delay(35);
-        var toast=main.GetVisualDescendants().OfType<ToastView>().Single();for(var frame=0;frame<15&&toast.Opacity==0;frame++)await Task.Delay(10);Check("原生通知存在淡入与位移中间帧",toast.Opacity>0&&toast.Opacity<1&&toast.RenderTransform!.Value.M32>0);
-        await Task.Delay(180);model.Toasts.Items[0].CloseCommand.Execute(null);await Task.Delay(40);Check("原生通知保留 150ms 淡出帧",model.Toasts.Items.Count==1&&model.Toasts.Items[0].IsClosing&&toast.Opacity>0&&toast.Opacity<1);
+        var toast=main.GetVisualDescendants().OfType<ToastView>().Single();
+        Check("原生通知存在淡入与位移中间帧",await WaitUntilAsync(() => toast.Opacity>0&&toast.Opacity<1&&toast.RenderTransform!.Value.M32>0));
+        await Task.Delay(180);model.Toasts.Items[0].CloseCommand.Execute(null);
+        Check("原生通知保留 150ms 淡出帧",await WaitUntilAsync(() => model.Toasts.Items.Count==1&&model.Toasts.Items[0].IsClosing&&toast.Opacity>0&&toast.Opacity<1, 300));
         await Task.Delay(180);Check("手动退场后移除通知",model.Toasts.Items.Count==0);model.Toasts.Show("默认五秒自动消失");
         await Task.Delay(4750);Check("默认通知五秒前保留",model.Toasts.Items.Count==1&&!model.Toasts.Items[0].IsClosing);
         await Task.Delay(500);Check("默认五秒计时和淡出后移除",model.Toasts.Items.Count==0);

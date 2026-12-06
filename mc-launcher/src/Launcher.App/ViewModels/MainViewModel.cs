@@ -1281,6 +1281,11 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private readonly HashSet<string> _startingGames=[];
+    /// <summary>
+    /// 用户显式点过「仍然启动（跳过启动前检查）」之后的一次性放行条。
+    /// 每次启动取走一次，绝不长期免检；只放行模组兼容性结论，其它启动前提照常检查。
+    /// </summary>
+    private readonly ModCheckBypass _modCheckBypass = new();
     public bool IsGameStarting(string id)=>_startingGames.Contains(id);
     public bool IsSelectedGameStarting=>SelectedInstance is {} instance&&IsGameStarting(instance.InstanceId);
     partial void LaunchingGamesChanged();
@@ -1291,6 +1296,9 @@ public sealed partial class MainViewModel : ObservableObject
         Download.RefreshInstalledResource();LaunchingGamesChanged();
     }
     private bool CanLaunch() => !IsBusy && !IsLoggingIn && SelectedInstance is not null&&!IsSelectedGameStarting;
+
+    /// <summary>取走一次「跳过模组检查」放行条；没有申请过就返回 false（默认仍然拦截）。</summary>
+    private bool ConsumeModCheckBypass() => _modCheckBypass.Consume();
 
     private Launcher.Domain.Launch.ServerAddress? _launchServer;
     public async Task LaunchIntoServerAsync(Launcher.Domain.Launch.ServerAddress address)
@@ -1305,6 +1313,9 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LaunchAsync()
     {
         if (!CanLaunch()) return;
+        // 放行条只吃一次：取走之后本次启动就按「用户显式申请过跳过模组检查」处理，
+        // 失败重试时会重新检查（默认仍拦截）。
+        var skipModCompatibility = ConsumeModCheckBypass();
         var multiplayerTarget=_launchServer;
         if (!RefreshGameRootHealth()) return;
         using var operation = Launcher.Application.Operations.GameOperationCoordinator.Shared.TryEnter(GameRoot, "准备游戏启动");
@@ -1337,10 +1348,11 @@ public sealed partial class MainViewModel : ObservableObject
             if (!File.Exists(versionPath))
             {
                 StatusText = $"找不到版本文件：{versionPath}";
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GamePreflight);
                 return;
             }
 
-            if (BeforeLaunchChecks is not null && !await BeforeLaunchChecks(instance.InstanceId, cts.Token)) return;
+            if (BeforeLaunchChecks is not null && !await BeforeLaunchChecks(instance.InstanceId, skipModCompatibility, cts.Token)) return;
             if (PrepareSharedSettings is not null) await PrepareSharedSettings(instance.InstanceId, cts.Token);
 
             // Forge / NeoForge 的版本 json 只有增量，必须沿 inheritsFrom 合并出完整的
@@ -1413,6 +1425,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 StatusText = preflight.Summary();
                 DiagnosisText = "缺少启动必需的文件\n\n" + preflight.Describe();
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GamePreflight);
                 return;
             }
 
@@ -1423,6 +1436,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!await IsDirectoryWritableAsync(context.GameDirectory))
             {
                 StatusText = $"游戏目录不可写：{context.GameDirectory}";
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameDirectory);
                 return;
             }
 
@@ -1457,6 +1471,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "启动失败");
+            CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameStartException, ex.HResult);
             StatusText = DescribeFailure("启动失败：", ex);
             // 被 SmartScreen / 杀软拦住时给可操作的步骤，而不是把系统错误码丢给用户
             if (BlockedAppGuidance.TryFor(ex) is { } blocked)
@@ -1539,6 +1554,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         // 崩溃结论都在日志尾部，认出来比让用户自己翻两千行 stack trace 有用
+        // 只记类别和数字退出码：日志路径、令牌、JVM 参数都不落进 crash.log。
+        if (exitCode != 0 || !windowShown)
+            CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameExit, exitCode);
         var diagnosis = exitCode==0?null:StartupDiagnostics.Analyze(logPath);
 
         await PlatformUi.RunOnUiAsync(() =>
