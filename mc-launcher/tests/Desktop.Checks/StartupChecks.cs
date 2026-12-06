@@ -14,6 +14,55 @@ using Microsoft.Extensions.DependencyInjection;
 
 internal static class StartupChecks
 {
+    /// <summary>
+    /// 小屏模拟：设了 <c>FANGYU_CHECK_MAX_WINDOW=1028x779</c> 就把每个测试窗口钳到该尺寸，
+    /// 用来在本机复现 CI（windows-latest 虚拟显示器）的可用尺寸；不设则完全按真实屏幕。
+    /// </summary>
+    private static (double Width, double Height)? ClampLimit()
+    {
+        var raw = Environment.GetEnvironmentVariable("FANGYU_CHECK_MAX_WINDOW");
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var parts = raw.Split('x', 'X');
+        return parts.Length == 2 && double.TryParse(parts[0], out var width) && double.TryParse(parts[1], out var height)
+            ? (width, height)
+            : null;
+    }
+
+    /// <summary>测试窗口统一入口：默认 1280x820（窗口被系统钳制时按实际 Bounds 断言，见各条检查）。</summary>
+    internal static MainWindow NewWindow(MainViewModel model, double width = 1280, double height = 820)
+    {
+        var window = new MainWindow { DataContext = model, Width = width, Height = height };
+        if (ClampLimit() is { } limit)
+        {
+            window.MaxWidth = limit.Width;
+            window.MaxHeight = limit.Height;
+        }
+        return window;
+    }
+
+    /// <summary>
+    /// 把窗口改到一个与当前实际宽度不同的宽度，并确认 Bounds 真的变了。
+    /// 小屏上写死 1100 会被钳回原值（CI 是 1028x779），SizeChanged 不触发，用例就退化成空操作；
+    /// 这里按实际 Bounds 选目标，必要时换一档再试。
+    /// </summary>
+    private static async Task<bool> ResizeToDifferentWidthAsync(MainWindow window)
+    {
+        var before = window.Bounds.Width;
+        foreach (var target in new[] { before - 160, before - 320, before + 120 })
+        {
+            if (target < 400) continue;
+            window.Width = Math.Round(target);
+            await Task.Delay(120);
+            if (Math.Abs(window.Bounds.Width - before) > 0.5)
+            {
+                Console.WriteLine($"[info] 改变尺寸：{before:F0} → {window.Bounds.Width:F0}");
+                return true;
+            }
+        }
+        Console.WriteLine($"[info] 改变尺寸失败：窗口宽度始终是 {before:F0}");
+        return false;
+    }
+
     public static int Start(string root)
     {
         Environment.SetEnvironmentVariable("MCLAUNCHER_HOME",Path.Combine(root,"data"));
@@ -46,7 +95,7 @@ internal static class StartupChecks
                 Check("透明启动标识没有边框与任务栏项目",splash.WindowDecorations==WindowDecorations.None&&!splash.ShowInTaskbar);
                 Check("启动标识仅显示图标，不包含方隅文字",splash.Mark.Children.Count==1&&splash.Mark.Children[0] is Image);
                 using(var image=new RenderTargetBitmap(new PixelSize(240,180),new Vector(96,96))){image.Render(splash);image.Save(Path.Combine(root,"startup-logo-transparent.png"),PngBitmapEncoderOptions.Default);}
-                main=new MainWindow{DataContext=model,Width=1280,Height=820};main.PrepareStartupEntrance();
+                main=NewWindow(model);main.PrepareStartupEntrance();
                 var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
                 var nav=navNames.Select(name=>main.FindControl<Button>(name)!).ToArray();
                 Check("主窗口展示前已准备七个导航入场",nav.Length==7&&nav.All(x=>x.Opacity==0));
@@ -203,16 +252,18 @@ internal static class StartupChecks
                 foreach(var reason in new[]{"关闭动画","改变尺寸","最小化","切换页面"})
                 {
                     model.ShowHomeCommand.Execute(null);model.SelectedMotion=model.MotionChoices.Single(x=>x.Id=="smooth");
-                    main=new MainWindow{DataContext=model,Width=1280,Height=820};main.PrepareStartupEntrance();main.Show();await Task.Delay(150);
+                    main=NewWindow(model);main.PrepareStartupEntrance();main.Show();await Task.Delay(150);
+                    var resized = true;
                     if(reason=="关闭动画")model.SelectedMotion=model.MotionChoices.Single(x=>x.Id=="off");
-                    else if(reason=="改变尺寸")main.Width=1100;
+                    else if(reason=="改变尺寸")resized=await ResizeToDifferentWidthAsync(main);
                     else if(reason=="最小化")main.WindowState=WindowState.Minimized;
                     else model.ShowInstancesCommand.Execute(null);
                     await Task.Delay(150);
-                    Check(reason+"时取消入场并恢复可见",!main.IsStartupEntranceActive&&navNames.Select(name=>main.FindControl<Button>(name)!).All(x=>x.Opacity==1&&x.IsHitTestVisible));main.Close();
+                    // 「改变尺寸」必须真的改变了尺寸：小屏上写死宽度会被钳回原值，这条用例就退化成空操作。
+                    Check(reason+"时取消入场并恢复可见",resized&&!main.IsStartupEntranceActive&&navNames.Select(name=>main.FindControl<Button>(name)!).All(x=>x.Opacity==1&&x.IsHitTestVisible));main.Close();
                 }
                 model.SelectedMotion=model.MotionChoices.Single(x=>x.Id=="off");
-                main=new MainWindow{DataContext=model};main.PrepareStartupEntrance();Check("关闭动画时跳过入场准备",!main.IsStartupEntranceActive);main.Close();
+                main=NewWindow(model);main.PrepareStartupEntrance();Check("关闭动画时跳过入场准备",!main.IsStartupEntranceActive);main.Close();
                 await StartupReadinessChecks.Run(root,Check);
                 File.WriteAllText(Path.Combine(root,"startup-native.json"),JsonSerializer.Serialize(new{passed,scope="Current Windows: transparent icon without wordmark, staggered entry, opaque main, interruption, delayed profile and texture, ready first frame, navigation geometry, cancellation and timeout. Synthetic account only."},new JsonSerializerOptions{WriteIndented=true}));
                 Console.WriteLine($"{passed} native startup checks passed");exit=0;

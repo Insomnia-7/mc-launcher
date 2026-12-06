@@ -60,7 +60,7 @@ internal static class StartupReadinessChecks
         using var services = LauncherServices.Create(s => s.AddSingleton<ISkinService>(skin));
         var model = services.GetRequiredService<MainViewModel>();
         model.SelectedMotion = model.MotionChoices.Single(x => x.Id == "smooth");
-        var main = new MainWindow { DataContext = model };
+        var main = StartupChecks.NewWindow(model);
         var lifetime = new ClassicDesktopStyleApplicationLifetime();
         var openedWithAvatar = false;
         main.Opened += (_, _) => openedWithAvatar = model.HasSkinHead;
@@ -96,7 +96,7 @@ internal static class StartupReadinessChecks
             using var caseServices = LauncherServices.Create(s => s.AddSingleton<ISkinService>(fixture));
             var caseModel = caseServices.GetRequiredService<MainViewModel>();
             caseModel.SelectedMotion = caseModel.MotionChoices.Single(x => x.Id == "off");
-            var window = new MainWindow { DataContext = caseModel };
+            var window = StartupChecks.NewWindow(caseModel);
             var desktop = new ClassicDesktopStyleApplicationLifetime();
             StartupLogoWindow.BeforeMainWindow(desktop, window);
             var logo = desktop.MainWindow!; logo.Show();
