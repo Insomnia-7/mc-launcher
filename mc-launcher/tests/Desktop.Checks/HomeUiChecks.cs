@@ -74,8 +74,10 @@ internal static class HomeUiChecks
             .SequenceEqual(new[]{"全部","原版","Fabric","Forge","NeoForge","Quilt"}));
         check("视图切换与密度切换各两项",Find<Border>("HomeViewSwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string).SequenceEqual(new[]{"表格","卡片"}) &&
             Find<Border>("HomeDensitySwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string).SequenceEqual(new[]{"舒适","紧凑"}));
-        click(Find<Button>("HomeCommandHint"));pump(40);
-        check("点击 Ctrl K 提示把焦点交给搜索框",Find<TextBox>("HomeSearchBox").IsFocused);
+        click(Find<Button>("HomeCommandHint"));pump(60);
+        var palette=Find<CommandPalette>("CommandPalette");
+        check("点击 Ctrl K 提示打开命令面板",palette.IsOpen&&Find<TextBox>("PaletteInput").IsFocused);
+        palette.Close();pump(60);
 
         // ── 列表数据与选择 ──────────────────────────────────────────────────
         check("实例表格来自完整真实库",model.HomeEntries.Count==12 && Find<ItemsControl>("HomeInstancesList").ItemCount==12 && ReferenceEquals(Find<ItemsControl>("HomeInstancesList").ItemsSource,model.HomeVisibleEntries));

@@ -132,6 +132,8 @@
     <Border x:Name="WindowOutline" Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="20" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}" IsHitTestVisible="False"/>
     <views:ToastHost x:Name="Notifications" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" DataContext="{Binding Toasts}" Width="360" MaxWidth="360" Margin="20" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="30"/>
     <ContentControl x:Name="OverlayHost" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False" ZIndex="25"/>
+    <!-- 全局命令面板：与 OverlayHost 同一层（ZIndex 25），后声明者绘制在上层。 -->
+    <icons:CommandPalette x:Name="CommandPalette" Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="25"/>
   </Grid>
   </LayoutTransformControl>
 </Window>

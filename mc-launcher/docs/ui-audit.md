@@ -53,7 +53,7 @@
 | 启动状态机（准备/启动中/运行中 + 计时） | 四态已落地（按钮内填充 + 整卡进度 + 运行计时）；**停止按钮未做**（需要改 `src/Launcher.App` 才能拿到 `IGameProcess` 句柄） | ✅ 部分 |
 | 网络卡状态点 + 延迟微折线 + 等宽数字 | `StatusDot` + `LatencySparkline`（12 样本环形缓冲）+ 等宽字体 | ✅ |
 | 实例表格（排序/多选/批量条/行内展开/键盘导航） | `ItemsControl` + Grid 列，未虚拟化；占用列暂显示「—」 | ✅ |
-| 全局命令面板 Ctrl+K | 仅 Ctrl K 聚焦搜索框，无命令面板 | ⏳ 部分 |
+| 全局命令面板 Ctrl+K | `CommandPalette` + 显式注册表（14 条静态 + 每实例 2 条，无反射）+ 手写模糊匹配；焦点归还与 Esc 冲突已处理；`--palette` 43 项检查；背景模糊用 `BlurEffect`（非真 backdrop-filter） | ✅ |
 | 实例详情页顶部四标签 + 指示条 | 顶部四标签 + `TabIndicator` 滑动下划线；资源包为新的只读视图 `InstanceResourcePacksView`；行→页头 ghost 过渡未做（退化为页头淡入） | ✅ |
 | 下载中心队列（卡片化/筛选/镜像源/并发/聚合） | 任务卡片 + 5 档状态筛选 + 镜像源与并发入口；聚合条只有运行数与平均百分比，速度/剩余显示「—」（`PersistentTasks` 只上报百分比）；粘贴链接新建任务未做 | ✅ 部分 |
 | 设置：交错入场 / 启动后最小化 / 下载并发 / 恢复默认 | 全部落地并写盘（`appearance.json` 的 `stagger` / `minimizeAfterLaunch`、`download-queue.json` 的 `maxConcurrency`）；启动后最小化仅 Windows | ✅ |

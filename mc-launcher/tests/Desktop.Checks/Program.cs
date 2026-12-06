@@ -68,7 +68,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(data, "appearance.json"), args.Contains("--unknown-theme") ? """{"themeId":"missing-historical-preset","motionMode":"off"}""" : args.Contains("--legacy-theme")
             ? """{"themeId":"custom","customTheme":{"schema":1,"name":"旧彩色主题","colors":{"BgBrush":"#FF0000"}},"wallpaperOpacity":0.35,"motionMode":"off"}"""
             : """{"themeId":"glacier","motionMode":"off"}""");
-        foreach (var id in args.Contains("--empty") ? [] : (args.Contains("--home") || args.Contains("--navigation-fixes") || args.Contains("--redesign") || args.Contains("--workbench")) ? Enumerable.Range(1,12).Select(i=>$"1.21.{i}").ToArray() : new[] { "1.21", "1.21.4", "26.3" })
+        foreach (var id in args.Contains("--empty") ? [] : (args.Contains("--home") || args.Contains("--palette") || args.Contains("--navigation-fixes") || args.Contains("--redesign") || args.Contains("--workbench")) ? Enumerable.Range(1,12).Select(i=>$"1.21.{i}").ToArray() : new[] { "1.21", "1.21.4", "26.3" })
         {
             var directory = Path.Combine(game, "versions", id); Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, id + ".json"), JsonSerializer.Serialize(new { id, type = "release", mainClass = "net.minecraft.client.main.Main", arguments = new { jvm = new[] { "-cp", "${classpath}" }, game = new[] { "--username", "${auth_player_name}" } }, libraries = Array.Empty<object>(), javaVersion = new { majorVersion = 21 } }));
@@ -103,7 +103,7 @@ internal static class Program
         var window = new MainWindow { DataContext = model, Width = 1180, Height = 800 }; PlatformUi.Window = window;
         window.Show(); Pump(120);
         // Existing business suites retain their library fixtures; the home suite verifies the new default.
-        if (!args.Contains("--home") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }
+        if (!args.Contains("--home") && !args.Contains("--palette") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }
         var readyMs = clock.Elapsed.TotalMilliseconds;
         var passed = 0;
         void Check(string name, bool condition) { if (!condition) throw new InvalidOperationException(name); passed++; Console.WriteLine("PASS " + name); }
@@ -142,6 +142,7 @@ internal static class Program
             if(args.Contains("--showcase-disabled")||args.Contains("--showcase-invalid")){ShowcaseChecks.Disabled(model,window,Pump,Check);Check("正常模式无开发绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} showcase gate checks passed");return 0;}
             if(args.Contains("--showcase")){ShowcaseChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture,Click,()=>http.Requests);Check("开发预览无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} showcase checks passed");return 0;}
             if(args.Contains("--components")){ComponentChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),Pump,Check,Capture);Check("全局组件无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} component checks passed");return 0;}
+            if(args.Contains("--palette")){CommandPaletteChecks.Run(model,window,Pump,Check,Capture,root);Check("命令面板无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} command palette checks passed");return 0;}
             if(args.Contains("--home")){HomeUiChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture,Click,()=>http.Requests,root);Check("首页无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} home checks passed");return 0;}
             if(args.Contains("--page-motion")){PageMotionChecks.Run(model,window,Pump,Check,()=>http.Requests);Check("页面动效无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} page motion checks passed");return 0;}
             if(args.Contains("--sidebar")){SidebarUiChecks.Run(model,window,Pump,Check,Capture,Click,data);Check("侧边栏无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} sidebar checks passed");return 0;}

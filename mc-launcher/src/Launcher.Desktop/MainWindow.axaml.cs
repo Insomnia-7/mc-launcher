@@ -136,6 +136,86 @@ public sealed partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
         DragDrop.SetAllowDrop(this, true);
+        // Ctrl K 全局打开命令面板；面板打开时 Esc 只关面板。
+        // 用隧道 + handledEventsToo：窗口自身的 Escape 键绑定可能先在隧道阶段吃掉事件。
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        CommandPalette.IsOpenChanged += OnPaletteOpenChanged;
+    }
+
+    private KeyBinding? _escapeBinding;
+    private BlurEffect? _backdropBlur;
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.K)
+        {
+            CommandPalette.Toggle();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && CommandPalette.IsOpen)
+        {
+            CommandPalette.Close();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// 面板开关时的外壳配合：面板打开期间把窗口上的 Escape 键绑定摘掉（否则 Esc 会连带触发
+    /// CloseTopOverlayCommand，把底下的弹层一起关掉），并给面板背后的内容加一层轻微模糊。
+    /// </summary>
+    private void OnPaletteOpenChanged(bool open)
+    {
+        if (open)
+        {
+            if (_escapeBinding is null)
+            {
+                _escapeBinding = KeyBindings.FirstOrDefault(b => b.Gesture is { Key: Key.Escape, KeyModifiers: KeyModifiers.None });
+                if (_escapeBinding is not null) KeyBindings.Remove(_escapeBinding);
+            }
+        }
+        else if (_escapeBinding is not null)
+        {
+            KeyBindings.Add(_escapeBinding);
+            _escapeBinding = null;
+        }
+        ApplyBackdropBlur(open);
+    }
+
+    private void ApplyBackdropBlur(bool open)
+    {
+        Visual[] targets = [PageContent, SidebarPanel];
+        if (open)
+        {
+            _backdropBlur ??= new BlurEffect { Radius = 0 };
+            if (MotionPreferences.Enabled)
+                _backdropBlur.Transitions =
+                [
+                    new DoubleTransition { Property = BlurEffect.RadiusProperty, Duration = MotionTokens.PaletteScrim, Easing = MotionEasing.Entrance },
+                ];
+            else _backdropBlur.Transitions = null;
+            foreach (var target in targets) target.Effect = _backdropBlur;
+            _backdropBlur.Radius = MotionTokens.PaletteBlurRadius;
+            return;
+        }
+        if (_backdropBlur is not { } blur) return;
+        if (!MotionPreferences.Enabled)
+        {
+            foreach (var target in targets) target.Effect = null;
+            _backdropBlur = null;
+            return;
+        }
+        blur.Radius = 0;
+        ClearBackdropAsync(blur, targets);
+    }
+
+    private async void ClearBackdropAsync(BlurEffect blur, Visual[] targets)
+    {
+        try { await Task.Delay(MotionTokens.PaletteScrim); }
+        catch (TaskCanceledException) { }
+        if (!ReferenceEquals(_backdropBlur, blur) || blur.Radius > 0) return;
+        foreach (var target in targets) target.Effect = null;
+        _backdropBlur = null;
     }
 
 

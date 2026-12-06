@@ -26,6 +26,7 @@ Run-Step "build-desktop" @("build", $deskProj, "-c", "Release", "-m:1", "-v", "m
 Run-Step "desktop-default" @($desk, (Join-Path $DataRoot "default")) (Join-Path $DataRoot "default")
 Run-Step "desktop-home" @($desk, (Join-Path $DataRoot "home"), "--home") (Join-Path $DataRoot "home")
 Run-Step "desktop-startup-native" @($desk, (Join-Path $DataRoot "startup"), "--startup-native") (Join-Path $DataRoot "startup")
+Run-Step "desktop-palette" @($desk, (Join-Path $DataRoot "palette"), "--palette") (Join-Path $DataRoot "palette")
 Run-Step "build-core" @("build", $coreProj, "-c", "Release", "-m:1", "-v", "m")
 Run-Step "core" @($core, (Join-Path $DataRoot "core")) (Join-Path $DataRoot "core")
 Write-Host ""
@@ -35,6 +36,6 @@ if ($bad.Count -gt 0) {
   Write-Host "VERIFY FAILED: $($bad.Count) step(s) -> $(($bad | ForEach-Object { $_.Step }) -join ', ')" -ForegroundColor Red
   exit 1
 }
-if ($script:results.Count -lt 6) { Write-Host "VERIFY FAILED: 只跑了 $($script:results.Count) 步" -ForegroundColor Red; exit 1 }
+if ($script:results.Count -lt 7) { Write-Host "VERIFY FAILED: 只跑了 $($script:results.Count) 步" -ForegroundColor Red; exit 1 }
 Write-Host "VERIFY OK" -ForegroundColor Green
 exit 0

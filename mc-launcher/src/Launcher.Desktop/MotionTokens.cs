@@ -57,4 +57,15 @@ public static class MotionTokens
     public static TimeSpan TabPanel => TimeSpan.FromMilliseconds(220);
     /// <summary>行入场错峰间隔：18ms。</summary>
     public const int RowStaggerMs = 18;
+
+    // ── 全局命令面板（Ctrl K）──────────────────────────────────────────────
+
+    /// <summary>面板入场：scale .96→1 + 上移 8px，--m-pal 220ms。</summary>
+    public static TimeSpan Palette => TimeSpan.FromMilliseconds(220);
+    /// <summary>遮罩淡入与背景模糊：--m-fade 160ms。</summary>
+    public static TimeSpan PaletteScrim => TimeSpan.FromMilliseconds(160);
+    /// <summary>面板与遮罩退场：与进场同族、退场永远更短。</summary>
+    public static TimeSpan PaletteExit => TimeSpan.FromMilliseconds(150);
+    /// <summary>遮罩背后的轻微模糊半径（--blur 6px）。</summary>
+    public const double PaletteBlurRadius = 6;
 }

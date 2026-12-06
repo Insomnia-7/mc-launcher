@@ -96,7 +96,7 @@
               <icons:UiIcon Kind="ActionSearch" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
               <TextBox x:Name="HomeSearchBox" Grid.Column="1" Text="{Binding HomeSearchText, Mode=TwoWay}" PlaceholderText="搜索或输入命令" Background="Transparent" BorderThickness="0" MinHeight="0" Padding="0" FontSize="13" VerticalAlignment="Center" AutomationProperties.Name="搜索实例"/>
               <Button x:Name="HomeSearchClear" Grid.Column="2" Classes="icon" Width="24" Height="24" MinHeight="24" Padding="4" IsVisible="{Binding HomeSearchText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Command="{Binding ClearHomeSearchCommand}" ToolTip.Tip="清除搜索" AutomationProperties.Name="清除搜索"><icons:UiIcon Kind="ActionClose" Width="14" Height="14"/></Button>
-              <Button x:Name="HomeCommandHint" Grid.Column="3" Classes="quiet" Height="26" MinHeight="26" Padding="6,0" Click="OnCommandHintClick" ToolTip.Tip="聚焦搜索框（Ctrl K）" AutomationProperties.Name="聚焦搜索框"><TextBlock Text="Ctrl K" FontSize="11" FontWeight="SemiBold"/></Button>
+              <Button x:Name="HomeCommandHint" Grid.Column="3" Classes="quiet" Height="26" MinHeight="26" Padding="6,0" Click="OnCommandHintClick" ToolTip.Tip="打开命令面板（Ctrl K）" AutomationProperties.Name="打开命令面板"><TextBlock Text="Ctrl K" FontSize="11" FontWeight="SemiBold"/></Button>
             </Grid>
           </Border>
           <ItemsControl x:Name="HomeFilterChips" Grid.Column="1" ItemsSource="{Binding HomeLoaderChips}" VerticalAlignment="Center">

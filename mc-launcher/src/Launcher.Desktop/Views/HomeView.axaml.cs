@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
 using Launcher.App.ViewModels;
+using Launcher.Desktop.Controls;
 
 namespace Launcher.Desktop.Views;
 
@@ -140,8 +141,14 @@ public sealed partial class HomeView : UserControl
         finally { _updatingHighlight = false; }
     }
 
+    /// <summary>命令面板打开时首页快捷键整体让位，避免两套键盘行为同时生效。</summary>
+    private static bool IsPaletteOpen(Visual? source) =>
+        source is not null && TopLevel.GetTopLevel(source) is { } top &&
+        top.GetVisualDescendants().OfType<CommandPalette>().Any(p => p.IsOpen);
+
     private void OnHomeKeyDown(object? sender, KeyEventArgs e)
     {
+        if (IsPaletteOpen(this)) return;
         if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.PageUp or Key.PageDown)
         {
             if (e.Key == Key.PageUp) HomeScroll.PageUp(); else HomeScroll.PageDown();
@@ -149,12 +156,6 @@ public sealed partial class HomeView : UserControl
             return;
         }
         if (DataContext is not MainViewModel model) return;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.K)
-        {
-            HomeSearchBox.Focus();
-            e.Handled = true;
-            return;
-        }
         // 文本框 / 下拉 / 滑块自己要用方向键与回车，不抢。
         if (e.Source is TextBox or ComboBox or Slider) return;
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
@@ -193,7 +194,11 @@ public sealed partial class HomeView : UserControl
         }
     }
 
-    private void OnCommandHintClick(object? sender, RoutedEventArgs e) => HomeSearchBox.Focus();
+    /// <summary>命令条上的 Ctrl K 提示：打开全局命令面板（页内搜索框仍可直接输入过滤表格）。</summary>
+    private void OnCommandHintClick(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this)?.GetVisualDescendants().OfType<CommandPalette>().FirstOrDefault() is { } palette) palette.Open();
+    }
 
     private void OnHomeRowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
