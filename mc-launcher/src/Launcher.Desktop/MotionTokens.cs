@@ -51,6 +51,10 @@ public static class MotionTokens
     public static TimeSpan NumberRoll => TimeSpan.FromMilliseconds(220);
     /// <summary>行入场淡入：--m-fade 160ms。</summary>
     public static TimeSpan RowFade => TimeSpan.FromMilliseconds(160);
+    /// <summary>详情页标签指示条滑动：--m-tab 220ms。</summary>
+    public static TimeSpan TabIndicator => TimeSpan.FromMilliseconds(220);
+    /// <summary>详情页标签面板淡入上移：--dur-base 220ms。</summary>
+    public static TimeSpan TabPanel => TimeSpan.FromMilliseconds(220);
     /// <summary>行入场错峰间隔：18ms。</summary>
     public const int RowStaggerMs = 18;
 }
