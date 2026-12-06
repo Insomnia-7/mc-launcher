@@ -24,26 +24,145 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build and check Windows launcher
+
+      # 每个检查各占一个独立 step，统一带 if: ${{ !cancelled() }}：
+      # 前面任何一步红了（包括 Core.Checks）都不能把后面的 platform / desktop / architecture /
+      # forge-pause / library-storage / startup-native 藏起来，日志里能看到全部结果。
+      - name: Build (Desktop.slnx + Platform.Checks)
+        id: build
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           dotnet build mc-launcher/MinecraftLauncher.Desktop.slnx -c Release -m:1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build mc-launcher/tests/Platform.Checks -c Release -m:1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $checks = 'Core.Checks', 'Platform.Checks', 'Desktop.Checks', 'Architecture.Check'
-          foreach ($check in $checks) {
-            $executable = "./mc-launcher/tests/$check/bin/Release/net10.0/$check.exe"
-            if ($check -in @('Platform.Checks', 'Desktop.Checks')) {
-              & $executable (Join-Path $env:RUNNER_TEMP $check)
-            } else {
-              & $executable
-            }
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          & ./mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe --forge-pause
+
+      - name: Core.Checks (full)
+        id: core
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($mode in 'library-storage', 'startup-native') {
-            & ./mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe (Join-Path $env:RUNNER_TEMP $mode) "--$mode"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Core.Checks --forge-pause
+        id: forge_pause
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe --forge-pause
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Platform.Checks
+        id: platform
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Platform.Checks/bin/Release/net10.0/Platform.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'Platform.Checks')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Desktop.Checks
+        id: desktop
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'Desktop.Checks')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Architecture.Check
+        id: architecture
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Architecture.Check/bin/Release/net10.0/Architecture.Check.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Desktop.Checks --library-storage
+        id: library_storage
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'library-storage') '--library-storage'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Desktop.Checks --startup-native
+        id: startup_native
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'startup-native') '--startup-native'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # 汇总：列出每一步的 outcome，任何一步不是 success 就让整个 job 失败。
+      - name: Gate summary
+        id: gate_summary
+        if: always()
+        shell: pwsh
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          CORE_OUTCOME: ${{ steps.core.outcome }}
+          FORGE_PAUSE_OUTCOME: ${{ steps.forge_pause.outcome }}
+          PLATFORM_OUTCOME: ${{ steps.platform.outcome }}
+          DESKTOP_OUTCOME: ${{ steps.desktop.outcome }}
+          ARCHITECTURE_OUTCOME: ${{ steps.architecture.outcome }}
+          LIBRARY_STORAGE_OUTCOME: ${{ steps.library_storage.outcome }}
+          STARTUP_NATIVE_OUTCOME: ${{ steps.startup_native.outcome }}
+        run: |
+          $results = [ordered]@{
+            'build'          = $env:BUILD_OUTCOME
+            'core'           = $env:CORE_OUTCOME
+            'forge-pause'    = $env:FORGE_PAUSE_OUTCOME
+            'platform'       = $env:PLATFORM_OUTCOME
+            'desktop'        = $env:DESKTOP_OUTCOME
+            'architecture'   = $env:ARCHITECTURE_OUTCOME
+            'library-storage' = $env:LIBRARY_STORAGE_OUTCOME
+            'startup-native' = $env:STARTUP_NATIVE_OUTCOME
           }
+
+          $failed = @($results.GetEnumerator() | Where-Object { $_.Value -ne 'success' })
+
+          Write-Host '== Windows PR Gate 结果 =='
+          foreach ($item in $results.GetEnumerator()) {
+            '{0,-16} {1}' -f $item.Key, $item.Value | Write-Host
+          }
+
+          if (Test-Path env:GITHUB_STEP_SUMMARY) {
+            '## Windows PR Gate' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            '' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            '| step | outcome |' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            '| --- | --- |' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            foreach ($item in $results.GetEnumerator()) {
+              $mark = if ($item.Value -eq 'success') { ':white_check_mark:' } else { ':x:' }
+              "| $($item.Key) | $mark $($item.Value) |" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            }
+          }
+
+          if ($failed.Count -eq 0) {
+            Write-Host '全部 8 个步骤通过。'
+            exit 0
+          }
+
+          $names = ($failed | ForEach-Object { $_.Key }) -join '、'
+          $message = "红灯步骤（$($failed.Count)/8）：$names"
+          Write-Host $message
+          if (Test-Path env:GITHUB_STEP_SUMMARY) {
+            '' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            "**$message**" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+          Write-Host $message
+          exit 1
