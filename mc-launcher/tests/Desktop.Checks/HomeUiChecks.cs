@@ -57,13 +57,17 @@ internal static class HomeUiChecks
         check("主页导航连接命令并成为唯一选中入口",Find<Button>("HomeNav").Command==model.ShowHomeCommand && Find<Button>("HomeNav").Classes.Contains("active") && !Find<Button>("LibraryNav").Classes.Contains("active"));
         check("首页不主动扫描联机或发起联网请求",requests()==0 && multiplayer.Scans==0 && multiplayer.Queries==0);
 
-        // ── 区块存在性：演示稿首页的五段结构（横幅与动效规格卡已按要求移除） ───
-        var blockNames=new[]{"HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
+        // ── 区块存在性：演示稿首页的六段结构（动效规格卡已按要求移除） ─────────
+        var blockNames=new[]{"HomeHeroBanner","HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
         var blockTops=blockNames.Select(n=>Find<Border>(n).TranslatePoint(default,Find<Grid>("HomeLayout"))!.Value.Y).ToArray();
-        check("首页按演示稿顺序排出五个区块",blockTops.Zip(blockTops.Skip(1),(a,b)=>b>a).All(x=>x));
+        check("首页按演示稿顺序排出六个区块",blockTops.Zip(blockTops.Skip(1),(a,b)=>b>a).All(x=>x));
         check("首页不再包含动效规格卡",!home.GetVisualDescendants().OfType<Border>().Any(b=>b.Name=="HomeMotionSpecCard"));
-        check("首页不再包含横幅与那两行标语",!home.GetVisualDescendants().OfType<Border>().Any(b=>b.Name=="HomeHeroBanner") &&
-            !home.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("专注于更好的 MC 联机体验")==true));
+        var hero=Find<Border>("HomeHeroBanner");
+        check("横幅是 96px 圆角卡片并带淡化背景图",hero.Bounds.Height==96 && hero.CornerRadius.TopLeft==14 &&
+            hero.GetVisualDescendants().OfType<Image>().Count()==1);
+        check("横幅文案改为「专注于更好的MC体验」与「稳定 · 流畅 · 轻量」",
+            Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的MC体验" &&
+            Find<TextBlock>("HomeHeroSubtitle").Text=="稳定 · 流畅 · 轻量");
 
         // ── 面包屑：游戏库 › 全部实例，位于命令条上方 ─────────────────────────
         var crumbs=Find<Border>("HomeBreadcrumbs").GetVisualDescendants().OfType<TextBlock>().ToArray();
@@ -414,7 +418,7 @@ internal static class HomeUiChecks
         var saved=model.Instances.ToArray();model.Instances.Clear();model.SelectedInstance=null;pump(160);
         check("空库显示真实引导和新建主操作",Find<StackPanel>("HomeEmptyLibrary").IsVisible && Find<Button>("HomeCreateFirstButton").IsVisible && !Find<Button>("HomeLaunchButton").IsEffectivelyVisible);
         check("空库禁用资源目录操作而保留新建和导入",!Find<Button>("HomeManageResources").IsEffectivelyEnabled && !Find<Button>("HomeOpenGameDirectory").IsEffectivelyEnabled && Find<Button>("HomeNewInstance").IsEffectivelyEnabled && Find<Button>("HomeImportModpack").IsEffectivelyEnabled);
-        check("空库仍然显示五个区块",blockNames.All(n=>Find<Border>(n).IsEffectivelyVisible));
+        check("空库仍然显示六个区块",blockNames.All(n=>Find<Border>(n).IsEffectivelyVisible));
         capture("reference-home-empty",true);ClickVisible(Find<Button>("HomeManageMods"));check("空库管理模组进入下载进度模组分类",model.IsDiscoverPage && model.Download.SelectedCategory?.Category==Launcher.Domain.Content.DownloadCategory.Mod);
         foreach(var instance in saved)model.Instances.Add(instance);model.SelectedInstance=saved[0];model.ShowHomeCommand.Execute(null);pump(200);
         check("恢复实例后首页表格和总数一起更新",model.HomeEntries.Count==12 && Find<ItemsControl>("HomeInstancesList").ItemCount==12 && model.AllInstancesLinkText=="全部实例 (12) ›");

@@ -78,7 +78,8 @@ internal static class StartupChecks
                     !model.DataRestartRequired && File.ReadAllText(oldRegistry) == oldRegistryBytes);
                 var background = main.FindControl<Image>("WindowBackground")!;
                 Check("默认不显示整窗背景图", !background.IsVisible && !background.IsHitTestVisible);
-                Check("首页不再包含横幅", !main.GetVisualDescendants().OfType<Border>().Any(control => control.Name == "HomeHeroBanner"));
+                Check("首页横幅是带背景图的卡片", main.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "HomeHeroBanner") is { } hero &&
+                    hero.CornerRadius.TopLeft == 14 && hero.GetVisualDescendants().OfType<Image>().Count() == 1);
                 Check("标题栏与侧栏使用不透明面板底色",
                     main.FindControl<Border>("WindowHeader")?.Background is ISolidColorBrush { Color.A: 255 } &&
                     main.FindControl<Border>("SidebarPanel")?.Background is ISolidColorBrush { Color.A: 255 });
