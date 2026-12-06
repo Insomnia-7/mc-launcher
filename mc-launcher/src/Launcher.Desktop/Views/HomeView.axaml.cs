@@ -49,7 +49,7 @@ public sealed partial class HomeView : UserControl
             _entrance = new CancellationTokenSource();
             var stages = new List<Control>
             {
-                HomeHeroBanner, HomeCommandBar, HomeCurrentInstanceCard, HomeNetworkStatusCard,
+                HomeHeroBanner, HomeBreadcrumbs, HomeCommandBar, HomeCurrentInstanceCard, HomeNetworkStatusCard,
                 HomeInstancesCard, HomeShortcutsCard, HomeMotionSpecCard
             };
             await Motion.PlayStaggerSequenceAsync(stages, _entrance.Token);

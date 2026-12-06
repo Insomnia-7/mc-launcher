@@ -117,6 +117,9 @@ internal static class Program
         }
         void Click(Control control)
         {
+            // 底部状态栏常驻后内容区变矮：先滚进可视区再按坐标点击，和真实操作一致。
+            control.BringIntoView();
+            Pump(60); window.UpdateLayout();
             var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window) ?? throw new InvalidOperationException("Control is detached");
             window.MouseMove(point); window.MouseDown(point, MouseButton.Left); Pump(25); window.MouseUp(point, MouseButton.Left); Pump(120);
         }
@@ -205,11 +208,16 @@ internal static class Program
             Check("外观提供深浅双主题", model.ThemeChoices.Count==2 && model.ThemeChoices.Select(t=>t.Id).SequenceEqual(new[]{"aurora","glacier"}));
             Check("双主题均含非灰阶强调色", model.ThemeChoices.Select(t=>Color.Parse(t.Definition.Colors["AccentBrush"])).All(c=>c.R!=c.G || c.G!=c.B));
             Check("首页构造不联网", http.Requests == 0);
-            // 底栏精简：默认「就绪」不占位，右下角 JAVA EDITION 已移除
-            Check("默认状态不显示底部状态行", !model.HasStatusText);
+            // 底部状态栏常驻：实例数 / 已选 / 排序 / Ctrl K + 键位提示；旧的「就绪」状态行与 JAVA EDITION 不再出现
             var statusBar = window.GetVisualDescendants().OfType<Border>().First(b => b.Name == "StatusBar");
+            Check("底部状态栏常驻显示", statusBar.IsEffectivelyVisible);
+            Check("状态栏汇总包含实例数、已选、排序与 Ctrl K", statusBar.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "StatusBarSummary").Inlines.Count == 6);
+            Check("状态栏提供六个键位提示", statusBar.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "StatusBarKeys").Children.OfType<Border>().Count() == 6);
             Check("底栏不再显示 JAVA EDITION", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "JAVA EDITION"));
-            Check("底栏状态行默认隐藏", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText && t.IsEffectivelyVisible));
+            Check("底栏不再显示旧状态行", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText));
+            // 侧栏分组标题：启动 / 联机 / 内容 / 系统
+            var navGroups = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("nav-group")).ToArray();
+            Check("侧栏提供四个分组标题", navGroups.Select(t => t.Text).SequenceEqual(new[] { "启动", "联机", "内容", "系统" }) && navGroups.All(t => t.IsEffectivelyVisible));
             Check("新版界面不依赖 WPF 程序集", !typeof(MainWindow).Assembly.GetReferencedAssemblies().Any(a=>a.Name is "PresentationCore" or "PresentationFramework" or "WindowsBase"));
             Check("缺少安全存储时不降级明文令牌", !PlatformUi.CanStoreSecrets(null));
             Check("首页启动按钮连接共用业务命令", Find<Button>("LaunchButton").Command == model.LaunchCommand);

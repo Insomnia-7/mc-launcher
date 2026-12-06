@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:conv="using:Avalonia.Data.Converters" xmlns:local="using:Launcher.Desktop" xmlns:views="using:Launcher.Desktop.Views" xmlns:vm="using:Launcher.App.ViewModels" xmlns:icons="using:Launcher.Desktop.Controls"
         x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.MainWindow" Title="方隅" Icon="avares://MCLauncher.Desktop/Assets/Brand/fangyu.ico" Width="1280" Height="820" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TransparencyBackgroundFallback="{DynamicResource BgBrush}">
   <Window.Styles>
-    <Style Selector="Button.caption"><Setter Property="Width" Value="44"/><Setter Property="Height" Value="38"/><Setter Property="MinHeight" Value="38"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="6"/><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="RenderTransform" Value="none"/></Style>
+    <Style Selector="Button.caption"><Setter Property="Width" Value="34"/><Setter Property="Height" Value="32"/><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="RenderTransform" Value="none"/></Style>
     <Style Selector="Button.caption.close:pointerover /template/ Border#Surface"><Setter Property="Background" Value="#C42B1C"/></Style>
     <Style Selector="Button.caption.close:pointerover"><Setter Property="Foreground" Value="White"/></Style>
     <Style Selector="Button.caption:pressed"><Setter Property="RenderTransform" Value="none"/></Style>
@@ -10,6 +10,10 @@
     <Style Selector="Border#SidebarPanel.nav-minimal"><Setter Property="IsVisible" Value="False"/></Style>
     <Style Selector="Border#SidebarPanel.nav-overlay"><Setter Property="Background" Value="#EBF0EFFA"/><Setter Property="BoxShadow" Value="0 8 32 0 #33000000"/></Style>
     <Style Selector="Border#WindowHeader, Border#SidebarPanel">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+    </Style>
+    <!-- 只有用户自定义了壁纸才让标题栏与侧栏透出背景；默认是演示稿的平面浅色外壳。 -->
+    <Style Selector="Window.wallpaper-on Border#WindowHeader, Window.wallpaper-on Border#SidebarPanel">
       <Setter Property="Background" Value="#A8F0EFFA"/>
     </Style>
     <Style Selector="Border#SidebarPanel.nav-compact"><Setter Property="Padding" Value="6,16,6,12"/></Style>
@@ -25,6 +29,17 @@
     <Style Selector="Button.shell-nav.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}"/></Style>
     <Style Selector="ToggleButton.sidebar-toggle"><Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="8"/><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}"/><Setter Property="BorderThickness" Value="0"/></Style>
     <Style Selector="Window.maximized Border#WindowOutline"><Setter Property="IsVisible" Value="False"/></Style>
+    <!-- 侧栏分组标题：启动 / 联机 / 内容 / 系统。收起态不占位。 -->
+    <Style Selector="TextBlock.nav-group"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Padding" Value="12,10,12,6"/><Setter Property="LetterSpacing" Value="0.66"/></Style>
+    <Style Selector="Border#SidebarPanel.nav-compact TextBlock.nav-group"><Setter Property="IsVisible" Value="False"/></Style>
+    <!-- 展开态的「折叠侧栏」按钮 -->
+    <Style Selector="ToggleButton.side-collapse"><Setter Property="Height" Value="36"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="10,0"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <!-- 标题栏账号 chip：头像方块 + 名称 / 角色两行 -->
+    <Style Selector="Button.account-chip"><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="99"/><Setter Property="RenderTransform" Value="none"/></Style>
+    <Style Selector="Button.account-chip:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentLineBrush}"/></Style>
+    <!-- 底部状态栏的键位 chip -->
+    <Style Selector="Border.kbd"><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="5"/><Setter Property="Padding" Value="6,3"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style Selector="Border.kbd TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/></Style>
   </Window.Styles>
   <Window.KeyBindings>
     <KeyBinding Gesture="Ctrl+1" Command="{Binding ShowHomeCommand}"/>
@@ -36,10 +51,10 @@
     <KeyBinding Gesture="Escape" Command="{Binding CloseTopOverlayCommand}"/>
   </Window.KeyBindings>
   <LayoutTransformControl x:Name="ShellScale" ClipToBounds="True" Margin="{Binding $parent[Window].OffScreenMargin}">
-  <Grid x:Name="Shell" RowDefinitions="52,*,Auto" ColumnDefinitions="Auto,*">
+  <Grid x:Name="Shell" RowDefinitions="52,*,Auto" ColumnDefinitions="Auto,*" Background="{DynamicResource BgBrush}">
     <Image x:Name="WindowBackground" Grid.RowSpan="3" Grid.ColumnSpan="2"
            IsHitTestVisible="False" Stretch="UniformToFill"
-           Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png"/>
+           IsVisible="False" Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png"/>
     <Image x:Name="CustomWindowBackground" Grid.RowSpan="3" Grid.ColumnSpan="2"
            IsVisible="{Binding HasCustomWallpaper}" IsHitTestVisible="False" Stretch="UniformToFill"
            Source="{Binding WallpaperImage}" Opacity="{Binding WallpaperOpacity}"/>
@@ -52,19 +67,26 @@
         </LinearGradientBrush>
       </Border.Background>
     </Border>
-    <Border x:Name="WindowHeader" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0">
+    <Border x:Name="WindowHeader" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="*,Auto,Auto" Margin="20,0,6,0" ColumnSpacing="16">
         <Border x:Name="TitleDragArea" Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
           <Grid ColumnDefinitions="38,*" ColumnSpacing="10" VerticalAlignment="Center" IsHitTestVisible="False">
-            <Image x:Name="TitleAppIcon" Source="avares://MCLauncher.Desktop/Assets/Brand/fangyu.png" Width="34" Height="34"/>
-            <StackPanel Grid.Column="1" Spacing="2"><TextBlock x:Name="TitleText" Text="方隅" FontSize="18" FontWeight="Bold"/><TextBlock x:Name="TitleEdition" Text="Minecraft 启动器" FontSize="10" Classes="muted"/></StackPanel>
+            <Image x:Name="TitleAppIcon" Source="avares://MCLauncher.Desktop/Assets/Brand/fangyu.png" Width="30" Height="30"/>
+            <StackPanel Grid.Column="1" Spacing="1"><TextBlock x:Name="TitleText" Text="方隅 Fangyu" FontSize="15" FontWeight="Bold"/><TextBlock x:Name="TitleEdition" Text="Minecraft 启动器" FontSize="11" Classes="muted"/></StackPanel>
           </Grid>
         </Border>
-        <Button x:Name="HeaderAccountButton" Grid.Column="1" Classes="quiet" MaxWidth="200" Padding="8,4" AutomationProperties.Name="账号与角色" WindowDecorationProperties.ElementRole="User">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Grid Width="24" Height="24"><icons:UiIcon Kind="ActionLogin" IsVisible="{Binding !HasAccount}"/><TextBlock Text="{Binding AccountInitial}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"><TextBlock.IsVisible><MultiBinding Converter="{x:Static conv:BoolConverters.And}"><Binding Path="HasAccount"/><Binding Path="!HasSkinHead"/></MultiBinding></TextBlock.IsVisible></TextBlock><Image Source="{Binding SkinHead}" IsVisible="{Binding HasSkinHead}" RenderOptions.BitmapInterpolationMode="None"/></Grid>
-            <TextBlock Text="{Binding AccountText}" MaxWidth="130" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-            <Path Width="8" Height="5" Data="M 0,0 L 4,4 L 8,0" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1" Stretch="Uniform" VerticalAlignment="Center"/>
+        <Button x:Name="HeaderAccountButton" Grid.Column="1" Classes="account-chip" MaxWidth="220" Padding="5,4,10,4" AutomationProperties.Name="账号与角色" WindowDecorationProperties.ElementRole="User">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource AccentFillBrush}" ClipToBounds="True" VerticalAlignment="Center">
+              <Grid>
+                <TextBlock Text="{Binding AccountInitial}" Foreground="White" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasSkinHead}"/>
+                <Image Source="{Binding SkinHead}" IsVisible="{Binding HasSkinHead}" RenderOptions.BitmapInterpolationMode="None"/>
+              </Grid>
+            </Border>
+            <StackPanel Spacing="0" VerticalAlignment="Center">
+              <TextBlock Text="{Binding AccountNameText}" MaxWidth="130" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding AccountRoleText}" FontSize="11" Classes="muted"/>
+            </StackPanel>
           </StackPanel>
           <Button.Flyout><MenuFlyout><MenuItem Header="管理账号" Command="{Binding OpenAccountsCommand}"/><MenuItem Header="角色与皮肤" Command="{Binding OpenWardrobeCommand}"/></MenuFlyout></Button.Flyout>
         </Button>
@@ -80,10 +102,10 @@
       <Grid RowDefinitions="*,Auto,Auto" RowSpacing="0">
         <Grid x:Name="SidebarBrandHost" Grid.Row="1" Height="40">
           <Grid x:Name="SidebarBrandExpanded" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-            <StackPanel x:Name="SidebarNavText" Margin="12,0" VerticalAlignment="Center"><TextBlock Text="MINECRAFT" Classes="eyebrow" FontSize="10" LetterSpacing="1.5"/></StackPanel>
-            <ToggleButton x:Name="SidebarToggle" Grid.Column="1" Classes="sidebar-toggle" IsChecked="{Binding IsSidebarCollapsed, Mode=TwoWay}" ToolTip.Tip="收起导航" AutomationProperties.Name="收起或展开导航"><icons:UiIcon Kind="ActionMenu" Width="16" Height="16"/></ToggleButton>
+            <StackPanel x:Name="SidebarNavText" Margin="12,0" VerticalAlignment="Center"><TextBlock Text="{Binding LauncherCurrentVersion, StringFormat='v{0}'}" Classes="label" FontSize="11"/></StackPanel>
+            <ToggleButton x:Name="SidebarToggle" Grid.Column="1" Classes="side-collapse" IsChecked="{Binding IsSidebarCollapsed, Mode=TwoWay}" ToolTip.Tip="折叠侧栏" AutomationProperties.Name="收起或展开导航"><StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><icons:UiIcon Kind="ActionSidebar" Width="16" Height="16"/><TextBlock Text="折叠侧栏" FontSize="12"/></StackPanel></ToggleButton>
           </Grid>
-          <StackPanel x:Name="SidebarBrandCollapsed" IsVisible="False" HorizontalAlignment="Center"><ToggleButton x:Name="SidebarToggleCollapsed" Classes="sidebar-toggle" IsChecked="{Binding IsSidebarCollapsed, Mode=TwoWay}" ToolTip.Tip="展开导航" AutomationProperties.Name="展开导航"><icons:UiIcon Kind="ActionMenu" Width="16" Height="16"/></ToggleButton></StackPanel>
+          <StackPanel x:Name="SidebarBrandCollapsed" IsVisible="False" HorizontalAlignment="Center"><ToggleButton x:Name="SidebarToggleCollapsed" Classes="sidebar-toggle" IsChecked="{Binding IsSidebarCollapsed, Mode=TwoWay}" ToolTip.Tip="展开导航" AutomationProperties.Name="展开导航"><icons:UiIcon Kind="ActionSidebar" Width="16" Height="16"/></ToggleButton></StackPanel>
         </Grid>
         <Grid Grid.Row="0">
           <DockPanel x:Name="NavList" LastChildFill="False">
@@ -91,11 +113,14 @@
               <Button x:Name="LauncherUpdateNotice" Content="有新版本" Classes="link" Command="{Binding OpenLauncherUpdatesCommand}" IsVisible="{Binding HasUpdate}" FontSize="12"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Top" Spacing="4">
+              <TextBlock Text="启动" Classes="nav-group"/>
               <Button x:Name="HomeNav" Classes="nav shell-nav" ToolTip.Tip="主页" Classes.active="{Binding IsHomePage}" Command="{Binding ShowHomeCommand}" AutomationProperties.Name="主页"><icons:IconLabel Icon="NavHome" Text="主页" IconSize="18"/></Button>
               <Button x:Name="LibraryNav" Classes="nav shell-nav" ToolTip.Tip="游戏实例" Classes.active="{Binding IsLibraryPage}" Command="{Binding ShowInstancesCommand}" AutomationProperties.Name="游戏实例"><icons:IconLabel Icon="NavVersions" Text="游戏实例" IconSize="18"/></Button>
               <Button x:Name="RustNav" IsVisible="{Binding IsHorizonAvailable}" Classes="nav shell-nav" ToolTip.Tip="Rust版" Classes.active="{Binding IsHorizonPage}" Command="{Binding OpenHorizonCommand}" AutomationProperties.Name="Rust版"><icons:IconLabel Icon="NavVersions" Text="Rust版" IconSize="18"/></Button>
+              <TextBlock Text="联机" Classes="nav-group"/>
               <Button x:Name="MultiplayerNav" Classes="nav shell-nav" ToolTip.Tip="联机" Classes.active="{Binding IsMultiplayerPage}" Command="{Binding OpenMultiplayerCommand}" AutomationProperties.Name="联机大厅"><icons:IconLabel Icon="NavPeople" Text="联机大厅" IconSize="18"/></Button>
               <Button x:Name="NetworkNav" Classes="nav shell-nav" ToolTip.Tip="网络与连接" Classes.active="{Binding IsNetworkSettingsPage}" Command="{Binding OpenNetworkCommand}" AutomationProperties.Name="网络与连接"><icons:IconLabel Icon="NetworkWifi" Text="网络与连接" IconSize="18"/></Button>
+              <TextBlock Text="内容" Classes="nav-group"/>
               <Button x:Name="DiscoverNav" Classes="nav shell-nav" ToolTip.Tip="资源" Classes.active="{Binding IsDiscoverPage}" Command="{Binding ShowDownloadsCommand}" AutomationProperties.Name="发现资源"><icons:IconLabel Icon="ActionFolder" Text="发现资源" IconSize="18"/></Button>
               <Button x:Name="TaskCenterEntry" Classes="nav shell-nav" HorizontalContentAlignment="Stretch" ToolTip.Tip="下载" Classes.active="{Binding IsTaskPage}" Command="{Binding OpenTaskCenterCommand}" AutomationProperties.Name="下载进度">
                 <Grid x:Name="TaskNavContent">
@@ -105,6 +130,7 @@
                   </Border>
                 </Grid>
               </Button>
+              <TextBlock Text="系统" Classes="nav-group"/>
               <Button x:Name="SettingsEntry" Classes="nav shell-nav" ToolTip.Tip="设置" Classes.active="{Binding IsGeneralSettingsPage}" Command="{Binding OpenAppearanceCommand}" AutomationProperties.Name="设置"><icons:IconLabel Icon="NavGear" Text="设置" IconSize="18"/></Button>
               <Button x:Name="WardrobeEntry" IsVisible="False" Command="{Binding OpenWardrobeCommand}"/>
               <Button x:Name="ShowcaseNav" Classes="nav shell-nav" IsVisible="{Binding IsDevShowcaseEnabled}" Command="{Binding OpenShowcaseCommand}" Content="开发预览"/>
@@ -125,12 +151,34 @@
       <icons:AnimatedContentHost x:Name="PageHost" Background="Transparent"/>
     </Grid>
     <Button x:Name="SidebarHamburger" Grid.Row="1" Grid.Column="1" Classes="icon" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Top" ZIndex="7" IsVisible="False" Click="OpenOverlaySidebar"><icons:UiIcon Kind="ActionMenu"/></Button>
-    <Border x:Name="StatusBar" Grid.Row="2" Grid.Column="1" Padding="24,8" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
-      <Border.IsVisible><MultiBinding Converter="{x:Static conv:BoolConverters.Or}"><Binding Path="HasSidebarTasks"/><Binding Path="HasStatusText"/></MultiBinding></Border.IsVisible>
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{Binding StatusText}" FontSize="11" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><Button Grid.Column="1" Classes="link" Command="{Binding OpenTaskCenterCommand}" IsVisible="{Binding HasSidebarTasks}" MinHeight="24" Padding="0"><StackPanel Orientation="Horizontal" Spacing="8"><icons:UiIcon Kind="NavDownload" Width="14" Height="14" Foreground="{DynamicResource AccentBrush}"/><TextBlock Text="{Binding SidebarTaskCount}" FontSize="11"/><TextBlock Text="项任务 · 查看" FontSize="11"/></StackPanel></Button></Grid>
+    <!-- 底部状态栏：常驻。左侧是实例数 / 已选 / 排序 / Ctrl K，中间是键位提示，右侧是下载任务。 -->
+    <Border x:Name="StatusBar" Grid.Row="2" Grid.Column="1" Height="42" Padding="16,0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+      <Grid RowDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" VerticalAlignment="Center">
+        <TextBlock x:Name="StatusBarSummary" FontSize="12" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding InstanceCountText}"/><Run Text=" · 已选 "/><Run Text="{Binding HomeCheckedCount}"/><Run Text=" · 排序 "/><Run Text="{Binding HomeSortLabel}"/><Run Text=" · Ctrl K 命令"/></TextBlock>
+        <StackPanel x:Name="StatusBarKeys" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Border Classes="kbd"><TextBlock Text="↑"/></Border>
+          <Border Classes="kbd"><TextBlock Text="↓"/></Border>
+          <Border Classes="kbd"><TextBlock Text="Enter"/></Border>
+          <Border Classes="kbd"><TextBlock Text="空格"/></Border>
+          <Border Classes="kbd"><TextBlock Text="Delete"/></Border>
+          <Border Classes="kbd"><TextBlock Text="?"/></Border>
+        </StackPanel>
+        <StackPanel x:Name="StatusBarTasks" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <icons:UiIcon Kind="NavDownload" Width="15" Height="15" Foreground="{DynamicResource MutedBrush}"/>
+          <TextBlock Text="无进行中的任务" FontSize="12" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding !HasSidebarTasks}"/>
+          <TextBlock Text="{Binding SidebarTaskCount, StringFormat='{}{0} 项任务'}" FontSize="12" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasSidebarTasks}"/>
+          <TextBlock Text="{Binding TaskAggregatePercentText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" IsVisible="{Binding HasSidebarTasks}"/>
+          <Button Classes="link" Command="{Binding OpenTaskCenterCommand}" IsVisible="{Binding HasSidebarTasks}" MinHeight="24" Padding="0" Content="查看" FontSize="12"/>
+        </StackPanel>
+      </Grid>
+      <Border Grid.Row="1" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource LineBrush}" IsVisible="{Binding HasSidebarTasks}" IsHitTestVisible="False">
+        <ProgressBar Minimum="0" Maximum="100" Value="{Binding TaskAggregatePercent}" Height="3" MinHeight="0" Background="Transparent" Foreground="{DynamicResource AccentFillBrush}" ShowProgressText="False" VerticalAlignment="Bottom"/>
+      </Border>
+      </Grid>
     </Border>
     <Border x:Name="WindowOutline" Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="20" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}" IsHitTestVisible="False"/>
-    <views:ToastHost x:Name="Notifications" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" DataContext="{Binding Toasts}" Width="360" MaxWidth="360" Margin="20" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="30"/>
+    <views:ToastHost x:Name="Notifications" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" DataContext="{Binding Toasts}" Width="360" MaxWidth="360" Margin="20,20,20,62" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="30"/>
     <ContentControl x:Name="OverlayHost" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False" ZIndex="25"/>
     <!-- 全局命令面板：与 OverlayHost 同一层（ZIndex 25），后声明者绘制在上层。 -->
     <icons:CommandPalette x:Name="CommandPalette" Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="25"/>

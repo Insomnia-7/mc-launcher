@@ -8,10 +8,12 @@ using Launcher.Desktop;
 namespace Launcher.App.ViewModels;
 
 /// <summary>命令条上的胶囊（筛选 / 密度 / 视图）。IsActive 由 ViewModel 统一同步。</summary>
-public sealed partial class HomeChip(string key, string label) : ObservableObject
+public sealed partial class HomeChip(string key, string label, string? iconKind = null) : ObservableObject
 {
     public string Key { get; } = key;
     public string Label { get; } = label;
+    /// <summary>图标按钮用的图标 Kind（视图切换）；null 表示这一项仍用文字胶囊。</summary>
+    public string? IconKind { get; } = iconKind;
     [ObservableProperty] private bool _isActive;
     public override string ToString() => Label;
 }
@@ -24,18 +26,100 @@ public sealed partial class LibraryEntry
     public string LoaderBadgeText => Instance.LoaderName is { Length: > 0 } loader ? loader : Instance.IsModpack ? "整合包" : "原版";
     public string VersionBadgeText => Instance.BaseVersion;
 
-    /// <summary>上次游玩：现成偏好里没有记录时如实显示「—」。</summary>
-    public string LastPlayedText => LastPlayed is { } date ? date.LocalDateTime.ToString("MM-dd HH:mm") : "—";
+    /// <summary>上次游玩：演示稿的相对时间；没有记录时如实显示「—」。</summary>
+    public string LastPlayedText => FormatRelativeTime(LastPlayed, DateTimeOffset.Now);
     /// <summary>排序键：没有记录排到最前（升序时最先出现）。</summary>
     public long LastPlayedKey => LastPlayed?.UtcTicks ?? long.MinValue;
-    /// <summary>占用：InstanceCard 没有大小字段，StorageCatalog 只给目录级汇总，这里如实留空。</summary>
-    public string SizeText => "—";
+
+    /// <summary>实例目录的真实字节数；null 表示还没统计出来（目录不存在 / 正在后台扫描）。</summary>
+    [ObservableProperty] private long? _sizeBytes;
+    /// <summary>占用：按真实字节数格式化，没有数据时显示「—」。</summary>
+    public string SizeText => SizeBytes is { } bytes ? FormatSize(bytes) : "—";
+    /// <summary>排序键：按真实字节数排，未知排到最后（降序时最后出现）。</summary>
+    public long SizeKey => SizeBytes ?? long.MinValue;
+    partial void OnSizeBytesChanged(long? value)
+    {
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(SizeKey));
+    }
+
+    /// <summary>加载器徽标底色：每种加载器一个颜色，未知 / 整合包用中性色。</summary>
+    public Avalonia.Media.IBrush LoaderBadgeBackground => LoaderBadgeBackgroundFor(LoaderBadgeText);
+    /// <summary>加载器徽标文字色：与底色同色系加深一档（演示稿的 *-ink）。</summary>
+    public Avalonia.Media.IBrush LoaderBadgeForeground => LoaderBadgeForegroundFor(LoaderBadgeText);
 
     [ObservableProperty] private bool _isHomeChecked;
     [ObservableProperty] private bool _isHomeCurrent;
     [ObservableProperty] private bool _isHomeExpanded;
     /// <summary>该实例的游戏进程是否在运行（读 _running，不新增业务状态）。</summary>
     [ObservableProperty] private bool _isHomeRunning;
+
+    // ── 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / N 个月前 ──────
+    /// <summary>把上次游玩时间格式化成演示稿的相对时间；<paramref name="now"/> 显式传入便于测试。</summary>
+    public static string FormatRelativeTime(DateTimeOffset? value, DateTimeOffset now)
+    {
+        if (value is not { } last) return "—";
+        var local = last.ToLocalTime();
+        var current = now.ToLocalTime();
+        var elapsed = current - local;
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        if (elapsed.TotalSeconds < 60) return "刚刚";
+        if (elapsed.TotalMinutes < 60) return $"{(int)elapsed.TotalMinutes} 分钟前";
+        var dayDiff = (current.Date - local.Date).Days;
+        // 跨过零点就按日历天算：昨天永远显示「昨天」，而不是「16 小时前」。
+        if (dayDiff <= 0) return $"{(int)elapsed.TotalHours} 小时前";
+        if (dayDiff == 1) return "昨天";
+        if (dayDiff < 30) return $"{dayDiff} 天前";
+        return $"{Math.Max(1, dayDiff / 30)} 个月前";
+    }
+
+    /// <summary>占用文案：5.4 GB / 812 MB / 96 KB / 12 B。</summary>
+    public static string FormatSize(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        const long kb = 1024L, mb = kb * 1024, gb = mb * 1024;
+        if (bytes >= gb) return (bytes / (double)gb).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
+        if (bytes >= mb) return (bytes / mb).ToString(System.Globalization.CultureInfo.InvariantCulture) + " MB";
+        if (bytes >= kb) return (bytes / kb).ToString(System.Globalization.CultureInfo.InvariantCulture) + " KB";
+        return bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + " B";
+    }
+
+    // ── 加载器徽标配色（演示稿 token：accent / warn / success / danger / muted / faint）──
+    private static readonly Avalonia.Media.IBrush[] LoaderBackgrounds =
+    [
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FFF2F3F7")), // 未知 / 整合包：中性 field
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1F269B65")), // NeoForge：success 12%
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1FB98225")), // Forge：warn 12%
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1A6C5CE7")), // Fabric：accent 10%
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1FD34F5D")), // Quilt：danger 12%
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1F5B6273"))  // 原版：muted 12%
+    ];
+    private static readonly Avalonia.Media.IBrush[] LoaderForegrounds =
+    [
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FF858C9C")), // 未知：faint
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FF176B44")), // success-ink
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FF8A5F12")), // warn-ink
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FF5545C9")), // accent-ink
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FFB23C4A")), // danger-ink
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FF5B6273"))  // muted
+    ];
+
+    private static int LoaderColorIndex(string? badge)
+    {
+        if (string.IsNullOrWhiteSpace(badge)) return 0;
+        var text = badge.Trim();
+        if (text.StartsWith("NeoForge", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (text.StartsWith("Forge", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (text.StartsWith("Fabric", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (text.StartsWith("Quilt", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (text.StartsWith("原版", StringComparison.Ordinal) || text.StartsWith("Vanilla", StringComparison.OrdinalIgnoreCase)) return 5;
+        return 0;
+    }
+
+    /// <summary>徽标底色：Fabric 紫 / Forge 琥珀 / NeoForge 绿 / Quilt 玫红 / 原版灰蓝，未知用中性色。</summary>
+    public static Avalonia.Media.IBrush LoaderBadgeBackgroundFor(string? badge) => LoaderBackgrounds[LoaderColorIndex(badge)];
+    /// <summary>徽标文字色：与底色同色系加深一档。</summary>
+    public static Avalonia.Media.IBrush LoaderBadgeForegroundFor(string? badge) => LoaderForegrounds[LoaderColorIndex(badge)];
 }
 
 public sealed partial class MainViewModel
@@ -168,7 +252,8 @@ public sealed partial class MainViewModel
         new HomeChip("Forge", "Forge"), new HomeChip("NeoForge", "NeoForge"), new HomeChip("Quilt", "Quilt")
     });
     public ObservableCollection<HomeChip> HomeDensityChips { get; } = new(new[] { new HomeChip("comfort", "舒适"), new HomeChip("dense", "紧凑") });
-    public ObservableCollection<HomeChip> HomeViewChips { get; } = new(new[] { new HomeChip("table", "表格"), new HomeChip("cards", "卡片") });
+    /// <summary>视图切换：图标按钮（ActionTable / ActionCards），不再用文字。</summary>
+    public ObservableCollection<HomeChip> HomeViewChips { get; } = new(new[] { new HomeChip("table", "表格", "ActionTable"), new HomeChip("cards", "卡片", "ActionCards") });
 
     public bool HomeHasNoResults => HasInstances && HomeVisibleEntries.Count == 0;
     public bool HomeIsTableView => HomeViewMode == "table";
@@ -177,6 +262,8 @@ public sealed partial class MainViewModel
     public bool HomeSortNameActive => HomeSortKey == "name";
     public bool HomeSortLastActive => HomeSortKey == "last";
     public bool HomeSortSizeActive => HomeSortKey == "size";
+    /// <summary>底部状态栏用的当前排序列文案（名称 / 上次游玩 / 占用 + 方向箭头）。</summary>
+    public string HomeSortLabel => (HomeSortKey switch { "name" => "名称", "last" => "上次游玩", "size" => "占用", _ => HomeSortKey }) + (HomeSortDescending ? "↓" : "↑");
     public string HomeTableNote => $"当前筛选 {(HomeLoaderFilter == "all" ? "全部" : HomeLoaderFilter)}"
         + (HomeSearchText.Trim().Length > 0 ? $" · 搜索「{HomeSearchText.Trim()}」" : string.Empty)
         + $" · {HomeVisibleEntries.Count} 项";
@@ -259,6 +346,107 @@ public sealed partial class MainViewModel
         SyncHomeRowStates();
         NotifyHomeStage();
         RefreshHomeLaunchState();
+        RefreshHomeEntrySizes();
+    }
+
+    // ── 实例占用：后台异步统计目录大小（带取消令牌 + 内存缓存），不阻塞 UI ──────
+    // 缓存键 = 实例目录绝对路径，值 = (目录最后写入时间, 字节数)：
+    // 目录时间没变就不重扫，避免每次刷新列表都把整棵实例目录走一遍。
+    private readonly Dictionary<string, (DateTime Stamp, long Bytes)> _homeSizeCache = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? _homeSizeScan;
+
+    /// <summary>实例目录（GameRoot/instances/&lt;instanceId&gt;）；id 非法时返回 null，绝不拼到别处去。</summary>
+    private static string? HomeEntryDirectory(string gameRoot, InstanceCard instance)
+    {
+        var id = instance.InstanceId;
+        if (string.IsNullOrWhiteSpace(id) || id.IndexOfAny(['\\', '/', ':']) >= 0 || id is "." or "..") return null;
+        return Path.Combine(gameRoot, "instances", id);
+    }
+
+    /// <summary>重新统计首页各实例的占用：命中缓存的立刻落值，其余丢到后台线程扫。</summary>
+    public void RefreshHomeEntrySizes()
+    {
+        _homeSizeScan?.Cancel();
+        _homeSizeScan?.Dispose();
+        var cts = new CancellationTokenSource();
+        _homeSizeScan = cts;
+        var token = cts.Token;
+        var root = GameRoot;
+        var pending = new List<(string Id, string Path)>();
+        foreach (var entry in HomeEntries)
+        {
+            if (HomeEntryDirectory(root, entry.Instance) is not { } path) continue;
+            if (TryGetCachedHomeSize(path, out var bytes)) { entry.SizeBytes = bytes; continue; }
+            pending.Add((entry.Instance.InstanceId, path));
+        }
+        if (pending.Count == 0) return;
+        _ = Task.Run(() => ScanHomeEntrySizes(pending, token), token);
+    }
+
+    private bool TryGetCachedHomeSize(string path, out long bytes)
+    {
+        bytes = 0;
+        try
+        {
+            var info = new DirectoryInfo(path);
+            if (!info.Exists) return false;
+            var stamp = info.LastWriteTimeUtc;
+            lock (_homeSizeCache)
+                if (_homeSizeCache.TryGetValue(path, out var cached) && cached.Stamp == stamp)
+                {
+                    bytes = cached.Bytes;
+                    return true;
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return false;
+    }
+
+    private void ScanHomeEntrySizes(List<(string Id, string Path)> pending, CancellationToken token)
+    {
+        foreach (var (id, path) in pending)
+        {
+            if (token.IsCancellationRequested) return;
+            var measured = TryMeasureDirectory(path, token, out var stamp);
+            if (token.IsCancellationRequested) return;
+            if (measured is not { } bytes) continue;
+            lock (_homeSizeCache) _homeSizeCache[path] = (stamp, bytes);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                if (HomeEntries.FirstOrDefault(e => e.Instance.InstanceId == id) is not { } entry) return;
+                entry.SizeBytes = bytes;
+                // 占用列正按字节排序时，新数据到了要重新排一次。
+                if (HomeSortKey == "size") RefreshHomeVisibleEntries();
+            });
+        }
+    }
+
+    /// <summary>递归求和目录内文件长度；目录不存在 / 读不了返回 null（界面继续显示「—」）。</summary>
+    private static long? TryMeasureDirectory(string path, CancellationToken token, out DateTime stamp)
+    {
+        stamp = default;
+        try
+        {
+            var info = new DirectoryInfo(path);
+            if (!info.Exists) return null;
+            stamp = info.LastWriteTimeUtc;
+            long total = 0;
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            };
+            foreach (var file in Directory.EnumerateFiles(path, "*", options))
+            {
+                if (token.IsCancellationRequested) return null;
+                try { total += new FileInfo(file).Length; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return total;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
     private void NotifyHomeMultiplayer()
@@ -288,8 +476,8 @@ public sealed partial class MainViewModel
         list = HomeSortKey switch
         {
             "last" => descending ? list.OrderByDescending(e => e.LastPlayedKey) : list.OrderBy(e => e.LastPlayedKey),
-            // 现成数据里没有实例占用，排序保持稳定顺序（表头仍可点，箭头照常转）。
-            "size" => list,
+            // 占用按真实字节数排；还没统计出来的（long.MinValue）升序排最前、降序排最后。
+            "size" => descending ? list.OrderByDescending(e => e.SizeKey) : list.OrderBy(e => e.SizeKey),
             _ => descending
                 ? list.OrderByDescending(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
                 : list.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -344,8 +532,8 @@ public sealed partial class MainViewModel
 
     partial void OnHomeSearchTextChanged(string value) { IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
     partial void OnHomeLoaderFilterChanged(string value) { SyncHomeChips(); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
-    partial void OnHomeSortKeyChanged(string value) { SyncHomeChips(); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
-    partial void OnHomeSortDescendingChanged(bool value) { IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeSortKeyChanged(string value) { SyncHomeChips(); OnPropertyChanged(nameof(HomeSortLabel)); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeSortDescendingChanged(bool value) { OnPropertyChanged(nameof(HomeSortLabel)); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
     partial void OnHomeViewModeChanged(string value) { SyncHomeChips(); }
     partial void OnHomeDensityChanged(string value) { SyncHomeChips(); }
     partial void OnIsHomeDetailOpenChanged(bool value) => SyncHomeRowStates();

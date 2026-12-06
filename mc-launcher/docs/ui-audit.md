@@ -35,8 +35,8 @@
 | 项目 | 结果 |
 |---|---|
 | `build` Desktop.Checks / Core.Checks | 0 错误（13 / 0 警告，均为既有） |
-| Desktop.Checks 默认 | 347 checks passed |
-| `--home` | 101 home checks passed |
+| Desktop.Checks 默认 | 350 checks passed |
+| `--home` | 115 home checks passed |
 | `--startup-native` | 47 native startup checks passed |
 | `--palette` | 43 command palette checks passed |
 | Core.Checks | 全部 1100 项检查通过 |
@@ -89,13 +89,17 @@
 | 设置：交错入场 / 启动后最小化 / 下载并发 / 恢复默认 | 全部落地并写盘（`appearance.json` 的 `stagger` / `minimizeAfterLaunch`、`download-queue.json` 的 `maxConcurrency`）；启动后最小化仅 Windows | ✅ |
 | 骨架 shimmer | 仅资源搜索有静态骨架 | ⏳（先测切页耗时） |
 | 深色主题 | Desktop 已锁浅色 | ⛔ |
-| 面包屑行（游戏库 › 全部实例） | 无 | ⏳ |
-| 底部状态栏（实例数 / 已选 / 排序 / 键位提示 + 下载进度） | 默认隐藏，默认套件断言「默认状态不显示底部状态行」 | ⛔ 本轮不动 |
-| 整窗全局壁纸 | 保留 1.0.0 的整窗背景图（偏紫），演示是纯浅色平面 | ⚠️ 待用户决定 |
-| 实例表格：加载器彩色徽标 / 相对时间 / 占用大小 | 纯文本加载器、绝对时间、占用显示「—」 | ⏳ |
-| 视图切换样式 | 演示是图标按钮，桌面是「表格 / 卡片」文字 | ⏳ |
-| 侧栏底部 | 演示是版本号 + 「折叠侧栏」，桌面是 MINECRAFT + 实例数 + 汉堡按钮 | ⏳ |
-| 命令面板分组顺序与「当前实例」标签 | 桌面是 实例 / 命令 / 页面，无当前实例标签 | ⏳ |
+| 侧栏分组标题（启动 / 联机 / 内容 / 系统） | `TextBlock.nav-group`，收起态隐藏 | ✅ |
+| 面包屑行（游戏库 › 全部实例） | `HomeBreadcrumbs`，静态文本，当前项正文色 | ✅ |
+| 底部状态栏（实例数 / 已选 / 排序 / 键位提示 + 下载进度） | `StatusBar` 常驻：左侧 `N 个实例 · 已选 X · 排序 名称↑ · Ctrl K 命令`，中间六个键位 chip，右侧任务数 + 聚合百分比 + 查看，底部 3px 进度条 | ✅ |
+| 整窗全局壁纸 | 默认不再铺内置背景图，外壳是平面浅色（`Shell` 用 `BgBrush`，标题栏与侧栏用不透明 `PanelBrush`）；自定义壁纸仍可用，开启时加 `wallpaper-on` 类让标题栏/侧栏透出背景 | ✅ |
+| 实例表格：加载器彩色徽标 / 相对时间 / 占用大小 | 徽标按加载器取色（Fabric 紫 / Forge 琥珀 / NeoForge 绿 / Quilt 玫红 / 原版灰蓝 / 未知中性）；上次游玩改相对时间；占用列接真实目录大小（后台扫描 + 缓存 + 可取消） | ✅ |
+| 视图切换样式 | 表格 / 卡片改成图标按钮（`ActionTable` / `ActionCards`），密度切换仍是文字 | ✅ |
+| 侧栏底部 | 版本号 + 「折叠侧栏」按钮（`ActionSidebar` 图标），收起态只留图标；实例数仍保留在下方 | ✅ |
+| 运行中「停止」按钮 | 当前实例条新增 `HomeStopButton`，绑定共享 `StopGameCommand`（对保留的 `IGameProcess` 调 `Kill()`）；只覆盖本启动器启动的进程 | ✅ |
+| 通知不遮挡页面按钮 | 通知底板 `IsHitTestVisible=False`，只有它自己的按钮可点 | ✅ |
+| 命令面板分组顺序与「当前实例」标签 | 桌面仍是 实例 / 命令 / 页面；「当前实例」只出现在「打开游戏目录」右侧 | ⏳ 本批未做 |
+| 卡片视图的加载器徽标配色 | 只改了表格视图 | ⏳ |
 
 ## 4. M0 改动清单
 
@@ -121,6 +125,8 @@
 
 仍有差异的部分（按影响排序）：
 
+> 以下 1–7 项已在「对齐演示稿第二批」中落地，见第 7 节；第 8 项仍未做。
+
 1. **整窗全局壁纸**：桌面端保留 1.0.0 的整窗背景图，整体偏紫；演示是纯浅色平面。这是观感差距最大的一处，需要用户决定是继续保留壁纸还是改成演示的平面底色。
 2. **侧栏分组标题**：演示有「启动 / 联机 / 内容 / 系统」四组标题，桌面端没有。
 3. **网络卡形态**：演示是三列横排（联机大厅服务 / 中继节点 / 本地网络），桌面端是三行竖排（联机服务 / 网络连接 / NAT 类型）——桌面端用的是真实数据源，不是演示的示例项。
@@ -129,3 +135,33 @@
 6. **实例表格细节**：演示有加载器彩色徽标、相对时间（「3 天前」）和真实占用大小；桌面端是纯文本加载器、绝对时间，占用列显示「—」。
 7. **视图切换与侧栏底部**：演示用图标按钮和「折叠侧栏」，桌面端是「表格 / 卡片」文字和汉堡按钮。
 8. **命令面板细节**：分组顺序（桌面 实例 / 命令 / 页面，演示 命令 / 实例）与演示首项的「当前实例」标签。
+
+## 7. 对齐演示稿第二批（2026-12-06）
+
+用户要求「首页和界面图标都改成演示稿那样」。本批改动：
+
+**外壳（`MainWindow.axaml` / `MainWindow.Sidebar.cs` / `MainWindow.Material.cs` / `MainViewModel.Desktop.cs`）**
+
+- 整窗背景：默认不再铺内置背景图（`WindowBackground` 隐藏），`Shell` 用 `BgBrush`、标题栏与侧栏用不透明 `PanelBrush`；自定义壁纸仍然可用，开启时给窗口加 `wallpaper-on` 类让标题栏与侧栏透出背景。
+- 侧栏：新增分组标题（启动 / 联机 / 内容 / 系统，收起态隐藏）；底部改成版本号 + 「折叠侧栏」按钮（`ActionSidebar` 图标），实例数保留。
+- 标题栏：Logo 30px、标题「方隅 Fangyu」15/700、副标题 11px；账号 chip 改成头像方块 + 名称 / 角色两行；窗口按钮 34×32、圆角 7。
+- 底部状态栏常驻：左侧「N 个实例 · 已选 X · 排序 名称↑ · Ctrl K 命令」，中间六个键位 chip，右侧任务数 + 聚合百分比 + 查看，底部 3px 进度条。
+- 通知：卡片底板改为不参与命中测试（`ToastView.axaml`），只有它自己的按钮可点。这一条是回归里真实踩到的：通知下边距抬高后盖住了详情页的「保存设置」按钮，点击被吃掉。
+
+**图标（`Controls/IconCatalog.cs`）**
+
+- 线性图标的几何数据全部换成演示稿的 symbol；新增 14 个 Kind：`ActionTable`、`ActionCards`、`ActionChevronLeft`、`ActionChevronRight`、`ActionSidebar`、`ActionArrowUp`、`ActionMinimize`、`ActionMaximize`、`ActionUser`、`ActionPause`、`ActionArchive`、`ActionFolderOpen`、`ActionImage`、`ActionCube`。彩色瓦片 `Tile.*` 未动。
+- 由此产生的同形图标：`NetworkWifi` 与 `NetworkSignal` 同为信号图标，`ResourceMod` 与 `ResourceLayers` 同为图层，`ResourcePack` 与 `ActionArchive` 同为归档，`ActionImport` 与 `ActionExport` 都是向上箭头。
+
+**首页（`Views/HomeView.axaml(.cs)` / `ViewModels/MainViewModel.Home.cs` / 共享 `MainViewModel.cs`）**
+
+- 新增面包屑行；视图切换改成图标按钮；表格的加载器徽标按加载器取色、上次游玩改相对时间、占用列接真实目录大小（后台扫描 + 内存缓存 + 可取消）；网络卡改三列横排（只有网络连接列有延迟折线，NAT 列不编数字）；横幅标题从白字改正文色；快捷入口图标对齐演示稿。
+- 当前实例条新增运行中「停止」按钮：共享 `MainViewModel` 保留每个实例的 `IGameProcess` 句柄并新增 `StopGameCommand`（只发 `Kill()`，状态机仍由 `RunningGamesChanged` 回到待机），WPF 遗留端仍可编译。
+
+**已知限制**
+
+- 占用统计的缓存键是实例目录自身的 `LastWriteTimeUtc`：只改深层子目录（例如 `.minecraft/mods`）不会让占用刷新，直到实例目录自身变化或重启。
+- 占用只统计 `GameRoot/instances/<instanceId>`，共享的 `versions/`、`libraries/`、`assets/` 不计入。
+- 「停止」只覆盖本启动器启动、且句柄仍在的进程；外部启动的游戏不会出现在按钮上。
+- 卡片视图的加载器徽标没有配色；命令面板分组顺序仍是 实例 / 命令 / 页面。
+- Quilt 徽标借用了演示稿的 danger 色系（演示稿里 Quilt 只是一个灰色圆点）。

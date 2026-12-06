@@ -24,9 +24,11 @@ internal static class HomeUiChecks
         public bool ShowWindow { get; set; }
         public int Id => 4242;
         public bool HasExited { get; private set; }
+        /// <summary>「停止」命令是否真的杀到了这个进程。</summary>
+        public bool Killed { get; private set; }
         public Task<int> WaitForExitAsync(CancellationToken ct = default) => _exit.Task;
         public bool TryShowWindow() => ShowWindow;
-        public void Kill() { }
+        public void Kill() { Killed = true; Exit(0); }
         public void Dispose() { }
         public void Exit(int code = 0) { HasExited = true; _exit.TrySetResult(code); }
     }
@@ -67,12 +69,28 @@ internal static class HomeUiChecks
         check("横幅压到 96px 且横跨内容区",hero.Bounds.Height==96 && Math.Abs(hero.Bounds.Width-Find<Grid>("HomeLayout").Bounds.Width)<2);
         check("横幅保持透明且不含 Image 子节点",hero.Background is ISolidColorBrush { Color.A: 0 } && !hero.GetVisualDescendants().OfType<Image>().Any() &&
             Find<TextBlock>("HomeHeroTitle").Text=="专注于更好的 MC 联机体验");
+        check("横幅标题与副标题改用正文 / 次要色画刷（不再用白字）",
+            Find<TextBlock>("HomeHeroTitle").Foreground is ISolidColorBrush { Color: var heroColor } && heroColor!=Colors.White &&
+            hero.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text.Contains("更 稳 定") && t.Foreground is ISolidColorBrush { Color: var subColor } && subColor!=Colors.White));
+
+        // ── 面包屑：游戏库 › 全部实例，位于命令条上方 ─────────────────────────
+        var crumbs=Find<Border>("HomeBreadcrumbs").GetVisualDescendants().OfType<TextBlock>().ToArray();
+        check("面包屑给出游戏库 › 全部实例且当前项用正文色",
+            crumbs.Select(t=>t.Text).SequenceEqual(new[]{"游戏库","›","全部实例"}) &&
+            Find<TextBlock>("HomeBreadcrumbCurrent").FontWeight==FontWeight.SemiBold &&
+            crumbs[2].Foreground is ISolidColorBrush { Color: var curCrumb } && crumbs[0].Foreground is ISolidColorBrush { Color: var rootCrumb } && curCrumb!=rootCrumb);
+        check("面包屑行排在命令条上方",Find<Border>("HomeBreadcrumbs").TranslatePoint(default,Find<Grid>("HomeLayout"))!.Value.Y<
+            Find<Border>("HomeCommandBar").TranslatePoint(default,Find<Grid>("HomeLayout"))!.Value.Y);
 
         // ── 命令条 ──────────────────────────────────────────────────────────
         check("命令条提供搜索框与 Ctrl K 提示",Find<TextBox>("HomeSearchBox").PlaceholderText=="搜索或输入命令" && Find<Button>("HomeCommandHint").Content is TextBlock { Text: "Ctrl K" });
         check("筛选胶囊为全部/原版/Fabric/Forge/NeoForge/Quilt",Find<ItemsControl>("HomeFilterChips").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string)
             .SequenceEqual(new[]{"全部","原版","Fabric","Forge","NeoForge","Quilt"}));
-        check("视图切换与密度切换各两项",Find<Border>("HomeViewSwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string).SequenceEqual(new[]{"表格","卡片"}) &&
+        check("视图切换改成图标按钮而密度切换保留文字",
+            Find<Border>("HomeViewSwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.GetVisualDescendants().OfType<UiIcon>().Single().Kind)
+                .SequenceEqual(new[]{"ActionTable","ActionCards"}) &&
+            Find<Border>("HomeViewSwitch").GetVisualDescendants().OfType<Button>().All(b=>b.Content is not string && b.Classes.Contains("icon-seg")) &&
+            Find<Border>("HomeViewSwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.CommandParameter as string).SequenceEqual(new[]{"table","cards"}) &&
             Find<Border>("HomeDensitySwitch").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string).SequenceEqual(new[]{"舒适","紧凑"}));
         click(Find<Button>("HomeCommandHint"));pump(60);
         var palette=Find<CommandPalette>("CommandPalette");
@@ -115,10 +133,47 @@ internal static class HomeUiChecks
         check("再次点击名称列切到降序且箭头旋转",model.HomeSortDescending && Find<Button>("HomeSortName").Classes.Contains("desc") &&
             model.HomeVisibleEntries.Zip(model.HomeVisibleEntries.Skip(1),(a,b)=>string.Compare(a.Name,b.Name,StringComparison.CurrentCultureIgnoreCase)>=0).All(x=>x));
         click(Find<Button>("HomeSortSize"));pump(80);
-        check("占用列可排序且如实显示占位",model.HomeSortKey=="size" && Find<Button>("HomeSortSize").Classes.Contains("active") &&
-            model.HomeVisibleEntries.All(e=>e.SizeText=="—"));
+        check("占用列按真实字节数排序且无数据时显示占位",model.HomeSortKey=="size" && Find<Button>("HomeSortSize").Classes.Contains("active") &&
+            model.HomeVisibleEntries.All(e=>e.SizeBytes is null ? e.SizeText=="—" : e.SizeText.Length>0) &&
+            model.HomeVisibleEntries.Zip(model.HomeVisibleEntries.Skip(1),(a,b)=>b.SizeKey<=a.SizeKey).All(x=>x));
         click(Find<Button>("HomeSortLast"));pump(80);
         check("上次游玩列可排序",model.HomeSortKey=="last" && Find<Button>("HomeSortLast").Classes.Contains("active"));
+
+        // ── 相对时间 / 占用文案 / 加载器徽标配色 / 表格页脚 ─────────────────
+        var now=new DateTimeOffset(new DateTime(2026,1,15,12,0,0,DateTimeKind.Local));
+        check("上次游玩改用演示稿的相对时间",
+            LibraryEntry.FormatRelativeTime(null,now)=="—" && LibraryEntry.FormatRelativeTime(now.AddSeconds(-30),now)=="刚刚" &&
+            LibraryEntry.FormatRelativeTime(now.AddMinutes(-5),now)=="5 分钟前" && LibraryEntry.FormatRelativeTime(now.AddHours(-3),now)=="3 小时前" &&
+            LibraryEntry.FormatRelativeTime(now.AddDays(-1),now)=="昨天" && LibraryEntry.FormatRelativeTime(now.AddDays(-4),now)=="4 天前" &&
+            LibraryEntry.FormatRelativeTime(now.AddDays(-70),now)=="2 个月前" &&
+            model.HomeEntries.Where(e=>e.LastPlayed is not null).All(e=>(e.LastPlayedText is "刚刚" or "1 分钟前" or "1 小时前" or "昨天") || e.LastPlayedText.EndsWith("前",StringComparison.Ordinal)));
+        check("占用文案按字节格式化",
+            LibraryEntry.FormatSize((long)(5.4*1024*1024*1024))=="5.4 GB" && LibraryEntry.FormatSize(812L*1024*1024)=="812 MB" &&
+            LibraryEntry.FormatSize(96L*1024)=="96 KB" && LibraryEntry.FormatSize(12)=="12 B");
+        check("加载器徽标每种加载器一个底色且未知加载器用中性色",
+            new[]{"Fabric","Forge","NeoForge","Quilt","原版"}.Select(LibraryEntry.LoaderBadgeBackgroundFor).Distinct().Count()==5 &&
+            new[]{"Fabric","Forge","NeoForge","Quilt","原版"}.Select(LibraryEntry.LoaderBadgeForegroundFor).Distinct().Count()==5 &&
+            LibraryEntry.LoaderBadgeBackgroundFor("整合包")==LibraryEntry.LoaderBadgeBackgroundFor("未知加载器") &&
+            LibraryEntry.LoaderBadgeBackgroundFor("NeoForge")!=LibraryEntry.LoaderBadgeBackgroundFor("Forge") &&
+            first.LoaderBadgeText=="原版" && ReferenceEquals(first.LoaderBadgeBackground,LibraryEntry.LoaderBadgeBackgroundFor("原版")) &&
+            Row(first).GetVisualDescendants().OfType<Border>().Any(b=>b.Classes.Contains("loader-badge") && ReferenceEquals(b.Background,first.LoaderBadgeBackground)));
+        check("表格底部不再保留键位提示页脚",
+            window.GetVisualDescendants().OfType<Border>().All(b=>b.Name!="HomeTableFooter") &&
+            Find<Border>("HomeInstancesCard").GetVisualDescendants().OfType<TextBlock>().All(t=>t.Text!="↑ ↓ 选行" && t.Text!="Enter 启动"));
+
+        // ── 占用列接真实大小：后台异步统计 + 目录时间缓存 ────────────────────
+        var sizeRoot=Path.Combine(model.GameRoot,"instances",first.Instance.InstanceId);
+        var sizeFile=Path.Combine(sizeRoot,".minecraft","mods","size-fixture.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(sizeFile)!);
+        File.WriteAllBytes(sizeFile,new byte[3*1024*1024]);
+        var expectedBytes=new FileInfo(sizeFile).Length;
+        model.RefreshHomeEntrySizes();
+        PumpUntil(()=>Live(firstId).SizeBytes is not null,8000);
+        check("占用列显示后台统计出的真实目录大小",Live(firstId).SizeBytes==expectedBytes && Live(firstId).SizeText=="3 MB" &&
+            Row(first).GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="3 MB"));
+        File.Delete(sizeFile);
+        model.RefreshHomeEntrySizes();pump(200);
+        check("占用大小按目录路径与最后写入时间走内存缓存（不重扫）",Live(firstId).SizeBytes==expectedBytes);
         model.SetHomeDensityCommand.Execute("dense");pump(120);
         check("紧凑密度把行高压到 36",model.HomeRowHeight==36 && RowGrid(first).Bounds.Height==36);
         model.SetHomeDensityCommand.Execute("comfort");pump(120);
@@ -174,11 +229,24 @@ internal static class HomeUiChecks
         // ── 联机与网络状态卡 ────────────────────────────────────────────────
         check("未检测时如实显示未测速",model.HomeLatencyText=="未测速" && model.Multiplayer.LastPingMs is null && !model.HomeHasLatency);
         check("未安装组件不显示在线成功",model.HomeMultiplayerStateText=="待安装组件" && !model.Multiplayer.HasSession);
-        check("网络卡为联机服务/网络连接/NAT 三行且各带状态点",
-            new[]{"HomeNetRowService","HomeNetRowLatency","HomeNetRowNat"}.All(n=>Find<Border>(n).GetVisualDescendants().OfType<StatusDot>().Any()) &&
+        var netNames=new[]{"HomeNetRowService","HomeNetRowLatency","HomeNetRowNat"};
+        var netWidths=netNames.Select(n=>Find<Border>(n).Bounds.Width).ToArray();
+        var netTops=netNames.Select(n=>Find<Border>(n).TranslatePoint(default,Find<Border>("HomeNetworkStatusCard"))!.Value.Y).ToArray();
+        var netLefts=netNames.Select(n=>Find<Border>(n).TranslatePoint(default,Find<Border>("HomeNetworkStatusCard"))!.Value.X).ToArray();
+        check("网络卡为联机服务/网络连接/NAT 三列等宽横排且各带状态点",
+            netNames.All(n=>Find<Border>(n).GetVisualDescendants().OfType<StatusDot>().Any()) &&
             Find<Border>("HomeNetRowService").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="联机服务") &&
             Find<Border>("HomeNetRowLatency").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="网络连接") &&
-            Find<Border>("HomeNetRowNat").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="NAT 类型"));
+            Find<Border>("HomeNetRowNat").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="NAT 类型") &&
+            // 窗口开启 UseLayoutRounding，三等分列会取整到整像素，宽度允许差 1px。
+            Math.Abs(netWidths[0]-netWidths[1])<=1.5 && Math.Abs(netWidths[1]-netWidths[2])<=1.5 &&
+            Math.Abs(netTops[0]-netTops[1])<1 && Math.Abs(netTops[1]-netTops[2])<1 &&
+            netLefts[0]<netLefts[1] && netLefts[1]<netLefts[2]);
+        check("只有网络连接列画延迟折线且 NAT 列不画假折线",
+            Find<Border>("HomeNetRowLatency").GetVisualDescendants().OfType<LatencySparkline>().Count()==1 &&
+            !Find<Border>("HomeNetRowService").GetVisualDescendants().OfType<LatencySparkline>().Any() &&
+            !Find<Border>("HomeNetRowNat").GetVisualDescendants().OfType<LatencySparkline>().Any() &&
+            Find<Border>("HomeNetRowService").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="—"));
         check("状态点使用绿黄红三态且延迟数字用等宽样式",
             Find<Border>("HomeNetRowService").GetVisualDescendants().OfType<StatusDot>().Single().State==model.HomeMultiplayerDotState &&
             Find<Border>("HomeNetRowLatency").GetVisualDescendants().OfType<StatusDot>().Single().State==model.HomeLatencyDotState &&
@@ -199,6 +267,8 @@ internal static class HomeUiChecks
             Find<Button>("HomeLaunchButton").GetVisualDescendants().OfType<IconLabel>().Single().Icon=="ActionPlay");
         check("待机态显示待机与启动",model.HomeLaunchState=="idle" && Find<TextBlock>("HomeStageState").Text=="待机" && model.HomeLaunchButtonText=="启动" &&
             Find<Border>("HomeLaunchFill").Opacity==0 && Find<Border>("HomeLaunchBar").Opacity==0);
+        check("待机态不显示停止按钮",!model.CanStopGame && !Find<Button>("HomeStopButton").IsVisible &&
+            Find<Button>("HomeStopButton").Command==model.StopGameCommand && (Find<Button>("HomeStopButton").Content as string)=="停止");
 
         // ── 动效开关：新增动效必须能被 MotionPreferences 关掉 ──────────────────
         var savedMotion=MotionPreferences.Mode;
@@ -242,6 +312,15 @@ internal static class HomeUiChecks
         check("运行中：按钮显示等宽计时并换成成功色进度条",model.HomeLaunchState=="running" && model.HomeLaunchButtonText.StartsWith("运行中 · ") &&
             model.HomeRunClockText.Length==5 && model.HomeRunClockText[2]==':' && Find<Border>("HomeLaunchBarSuccess").IsVisible &&
             Find<Button>("HomeLaunchButton").Classes.Contains("running"));
+        check("运行中出现停止按钮并绑定真实停止命令",
+            model.CanStopGame && Find<Button>("HomeStopButton").IsVisible && Find<Button>("HomeStopButton").Command==model.StopGameCommand &&
+            Find<Button>("HomeStopButton").Classes.Contains("stop") &&
+            Find<Button>("HomeStopButton").TranslatePoint(default,window)!.Value.X>
+                Find<Button>("HomeLaunchButton").TranslatePoint(default,window)!.Value.X);
+        model.StopGameCommand.Execute(null);
+        PumpUntil(()=>model.HomeLaunchState=="idle");
+        check("停止命令真的杀进程并靠 RunningGamesChanged 回到待机",process.Killed && model.HomeLaunchState=="idle" && !model.CanStopGame &&
+            !Find<Button>("HomeStopButton").IsVisible && !model.IsInstanceRunning(first.Instance));
         process.Exit(0);
         PumpUntil(()=>model.HomeLaunchState=="idle");
         Wait(launching);
@@ -253,12 +332,21 @@ internal static class HomeUiChecks
         var shortcuts=Find<Grid>("HomeShortcuts");var buttons=shortcuts.Children.OfType<Button>().ToArray();
         check("六个快捷按钮以三列两行排列",buttons.Length==6 && buttons.Select((b,i)=>Grid.GetRow(b)==i/3 && Grid.GetColumn(b)==i%3).All(x=>x));
         check("资源包、目录和导入快捷入口连接现有命令",Find<Button>("HomeManageResources").Command==model.OpenGameResourceFolderCommand && Find<Button>("HomeManageResources").CommandParameter as string=="resourcepacks" && Find<Button>("HomeOpenGameDirectory").Command==model.OpenGameDirectoryCommand && Find<Button>("HomeImportModpack").Command==model.ImportModpackCommand);
+        check("快捷入口图标按演示稿 symbol 对齐",
+            new (string,string)[]{("HomeNewInstance","ActionPlus"),("HomeImportModpack","ActionImport"),("HomeManageMods","ResourceMod"),
+                ("HomeManageResources","ActionArchive"),("HomeOpenGameDirectory","ActionFolderOpen"),("HomeDiagnostics","ActionLogs")}
+                .All(p=>Find<Button>(p.Item1).GetVisualDescendants().OfType<UiIcon>().Single().Kind==p.Item2));
 
         // ── 布局与截图 ──────────────────────────────────────────────────────
         var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
         window.Width=1280;window.Height=800;model.IsSidebarCollapsed=false;pump(200);
         var navY=navNames.Select(n=>Find<Button>(n).TranslatePoint(default,window)!.Value.Y).ToArray();
-        check("七项正式版导航连续排列",navY.Zip(navY.Skip(1),(a,b)=>b>a && b-a<60).All(x=>x));
+        var navGaps=navY.Zip(navY.Skip(1),(a,b)=>b-a).ToArray();
+        // 侧栏现在有分组标题：同组相邻项仍要求 <60，跨组（中间夹一个标题）放宽到 <90。
+        check("七项正式版导航连续排列",
+            navGaps.All(g=>g>0) &&
+            navGaps.Where((_,i)=>i is 1 or 3 or 5).All(g=>g<90) &&
+            navGaps.Where((_,i)=>i is not 1 and not 3 and not 5).All(g=>g<60));
         click(Find<Button>("NetworkNav"));check("网络与连接导航打开真实网络设置且成为唯一设置选中项",model.IsNetworkSettingsPage && !model.IsGeneralSettingsPage && Find<Button>("NetworkNav").Classes.Contains("active") && !Find<Button>("SettingsEntry").Classes.Contains("active"));
         model.ShowHomeCommand.Execute(null);pump(180);
         foreach(var (width,height,name) in new[]{(1280,800,"reference-home-1280-light"),(1440,900,"reference-home-1440-light")})

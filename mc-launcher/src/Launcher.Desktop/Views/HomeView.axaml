@@ -31,6 +31,8 @@
     <Style Selector="Button.seg.active"><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="Button.seg.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
     <Style Selector="Button.seg.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
+    <!-- 视图切换：图标按钮（30×28），不再显示文字。 -->
+    <Style Selector="Button.seg.icon-seg"><Setter Property="Width" Value="30"/><Setter Property="MinWidth" Value="30"/><Setter Property="Padding" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Center"/></Style>
 
     <!-- 表头排序：箭头只在激活列出现，降序时旋转 180°。 -->
     <Style Selector="Button.sort"><Setter Property="Height" Value="26"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="6,0"/><Setter Property="CornerRadius" Value="6"/><Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="RenderTransform" Value="none"/></Style>
@@ -71,25 +73,41 @@
     <Style Selector="Button.launch.running:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
     <Style Selector="Button.launch.running:pressed /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/></Style>
 
-    <Style Selector="Border.net-row"><Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="12,10"/></Style>
+    <!-- 三列横排的网络状态格：顶部「状态点 + 名称 + 右侧状态」，底部折线与等宽延迟数字。 -->
+    <Style Selector="Border.net-cell"><Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="12,10"/></Style>
+    <!-- 加载器彩色徽标：底色与文字色由 LibraryEntry 按加载器给出。 -->
+    <Style Selector="Border.loader-badge"><Setter Property="Height" Value="22"/><Setter Property="CornerRadius" Value="6"/><Setter Property="Padding" Value="8,0"/><Setter Property="Background" Value="{DynamicResource FieldBrush}"/></Style>
+    <!-- 「停止」：次要样式（描边 + 圆角），hover 变深。 -->
+    <Style Selector="Button.stop"><Setter Property="Height" Value="52"/><Setter Property="MinWidth" Value="76"/><Setter Property="Padding" Value="18,0"/><Setter Property="CornerRadius" Value="12"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="Button.stop:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
+    <Style Selector="Button.stop:pressed /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
     <Style Selector="Border.stage-icon"><Setter Property="Width" Value="52"/><Setter Property="Height" Value="52"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="ClipToBounds" Value="True"/></Style>
     <Style Selector="Border.motion-spec"><Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="10,8"/></Style>
   </UserControl.Styles>
 
   <ScrollViewer x:Name="HomeScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                 Focusable="True">
-    <Grid x:Name="HomeLayout" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="14" Margin="18,12,22,28" MaxWidth="1440" HorizontalAlignment="Stretch">
+    <Grid x:Name="HomeLayout" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="14" Margin="18,12,22,28" MaxWidth="1440" HorizontalAlignment="Stretch">
 
       <!-- 1. 紧凑横幅：96px，透明背景、无 Image 子节点（StartupChecks 断言）。 -->
       <Border x:Name="HomeHeroBanner" Height="96" Background="Transparent">
         <StackPanel Margin="24,0" VerticalAlignment="Center" Spacing="4">
-          <TextBlock x:Name="HomeHeroTitle" Text="专注于更好的 MC 联机体验" Foreground="White" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="更 稳 定  ·  更 便 捷  ·  更 流 畅" Foreground="#F0F0F4FF" FontSize="13" FontWeight="SemiBold" LetterSpacing="2"/>
+          <TextBlock x:Name="HomeHeroTitle" Text="专注于更好的 MC 联机体验" Foreground="{DynamicResource TextBrush}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="更 稳 定  ·  更 便 捷  ·  更 流 畅" Foreground="{DynamicResource MutedBrush}" FontSize="13" FontWeight="SemiBold" LetterSpacing="2"/>
+        </StackPanel>
+      </Border>
+
+      <!-- 1.5 面包屑：游戏库 › 全部实例（当前项用正文色，其余次要色）。 -->
+      <Border x:Name="HomeBreadcrumbs" Grid.Row="1" Background="Transparent" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock x:Name="HomeBreadcrumbRoot" Text="游戏库" Foreground="{DynamicResource MutedBrush}" FontSize="13" VerticalAlignment="Center"/>
+          <TextBlock x:Name="HomeBreadcrumbSeparator" Text="›" Foreground="{DynamicResource MutedBrush}" FontSize="13" VerticalAlignment="Center"/>
+          <TextBlock x:Name="HomeBreadcrumbCurrent" Text="全部实例" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </StackPanel>
       </Border>
 
       <!-- 2. 命令条：搜索 + 筛选胶囊 + 视图切换 + 密度切换 -->
-      <Border x:Name="HomeCommandBar" Grid.Row="1" Background="Transparent">
+      <Border x:Name="HomeCommandBar" Grid.Row="2" Background="Transparent">
         <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" MinHeight="44">
           <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Height="36">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Margin="12,0,6,0">
@@ -109,7 +127,9 @@
             <ItemsControl ItemsSource="{Binding HomeViewChips}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:HomeChip">
-                <Button Classes="seg" Classes.active="{Binding IsActive}" Content="{Binding Label}" Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SetHomeViewModeCommand}" CommandParameter="{Binding Key}"/>
+                <Button Classes="seg icon-seg" Classes.active="{Binding IsActive}" Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SetHomeViewModeCommand}" CommandParameter="{Binding Key}" ToolTip.Tip="{Binding Label}" AutomationProperties.Name="{Binding Label}">
+                  <icons:UiIcon Kind="{Binding IconKind}" Width="16" Height="16"/>
+                </Button>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
           </Border>
@@ -125,7 +145,7 @@
       </Border>
 
       <!-- 3. 当前实例条 + 启动状态机 -->
-      <Border x:Name="HomeCurrentInstanceCard" Grid.Row="2" Classes="card home-card">
+      <Border x:Name="HomeCurrentInstanceCard" Grid.Row="3" Classes="card home-card">
         <Grid>
         <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
           <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
@@ -161,6 +181,8 @@
                 </Grid>
               </Button>
               <Button x:Name="HomeCancelLaunch" Classes="link" Command="{Binding CancelCommand}" Content="取消" IsVisible="{Binding CanCancel}" VerticalAlignment="Center"/>
+              <!-- 运行中才出现：真的杀进程，状态机仍由 RunningGamesChanged 回到待机。 -->
+              <Button x:Name="HomeStopButton" Classes="stop" Content="停止" Command="{Binding StopGameCommand}" IsVisible="{Binding CanStopGame}" VerticalAlignment="Center" ToolTip.Tip="停止当前实例的游戏进程" AutomationProperties.Name="停止游戏"/>
             </StackPanel>
           </Grid>
 
@@ -186,41 +208,54 @@
         </Grid>
       </Border>
 
-      <!-- 4. 联机与网络状态卡：三行「状态点 + 文案 + 数值」 -->
-      <Border x:Name="HomeNetworkStatusCard" Grid.Row="3" Classes="card home-card">
-        <StackPanel Spacing="10">
+      <!-- 4. 联机与网络状态卡：三列等宽横排（状态点 + 名称 + 右侧状态 / 折线 + 等宽延迟数字） -->
+      <Border x:Name="HomeNetworkStatusCard" Grid.Row="4" Classes="card home-card">
+        <StackPanel Spacing="12">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
             <icons:IconLabel Classes="section-icon" Icon="NetworkSignal" Text="联机与网络状态" IconSize="20" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock Grid.Column="2" Text="{Binding HomeNetworkSummary}" Classes="label" VerticalAlignment="Center"/>
           </Grid>
-          <Border x:Name="HomeNetRowService" Classes="net-row">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-              <icons:StatusDot Width="8" Height="8" State="{Binding HomeMultiplayerDotState}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1" Text="联机服务" FontSize="13" VerticalAlignment="Center"/>
-              <TextBlock x:Name="HomeNetServiceValue" Grid.Column="2" Text="{Binding HomeMultiplayerStateText}" Classes="label" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            </Grid>
-          </Border>
-          <Border x:Name="HomeNetRowLatency" Classes="net-row">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
-              <icons:StatusDot Width="8" Height="8" State="{Binding HomeLatencyDotState}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1" Text="网络连接" FontSize="13" VerticalAlignment="Center"/>
-              <icons:LatencySparkline x:Name="HomeLatencySparkline" Grid.Column="3" Width="60" Height="20" Sample="{Binding HomeLatencyValue}" VerticalAlignment="Center"/>
-              <TextBlock x:Name="HomeLatencyNumber" Grid.Column="4" Text="{Binding HomeLatencyNumberText}" Classes="num" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-              <TextBlock x:Name="HomeNetLatencyValue" Grid.Column="2" Text="{Binding HomeLatencyText}" Classes="label" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-            </Grid>
-          </Border>
-          <Border x:Name="HomeNetRowNat" Classes="net-row">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-              <icons:StatusDot Width="8" Height="8" State="{Binding HomeNatDotState}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1" Text="NAT 类型" FontSize="13" VerticalAlignment="Center"/>
-              <Button x:Name="HomeNetworkEntry" Grid.Column="2" Classes="link" Command="{Binding OpenNetworkCommand}" Content="未检测" FontSize="12" MinHeight="22" Padding="0" ToolTip.Tip="打开网络与连接设置；尚未检测 NAT 类型"/>
-            </Grid>
-          </Border>
+          <Grid x:Name="HomeNetColumns" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+            <Border x:Name="HomeNetRowService" Classes="net-cell">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <icons:StatusDot Width="8" Height="8" State="{Binding HomeMultiplayerDotState}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="联机服务" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="HomeNetServiceValue" Grid.Column="2" Text="{Binding HomeMultiplayerStateText}" Classes="label" FontSize="12" VerticalAlignment="Center"/>
+                </Grid>
+                <!-- 联机服务本身没有延迟样本：不画折线，只如实留「—」。 -->
+                <TextBlock x:Name="HomeNetServiceLatency" Text="—" Classes="num" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="HomeNetRowLatency" Grid.Column="1" Classes="net-cell">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <icons:StatusDot Width="8" Height="8" State="{Binding HomeLatencyDotState}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="网络连接" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="HomeNetLatencyValue" Grid.Column="2" Text="{Binding HomeLatencyText}" Classes="label" FontSize="12" VerticalAlignment="Center"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <icons:LatencySparkline x:Name="HomeLatencySparkline" Width="60" Height="20" Sample="{Binding HomeLatencyValue}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="HomeLatencyNumber" Grid.Column="1" Text="{Binding HomeLatencyNumberText}" Classes="num" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Border x:Name="HomeNetRowNat" Grid.Column="2" Classes="net-cell">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <icons:StatusDot Width="8" Height="8" State="{Binding HomeNatDotState}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="NAT 类型" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Button x:Name="HomeNetworkEntry" Grid.Column="2" Classes="link" Command="{Binding OpenNetworkCommand}" Content="未检测" FontSize="12" MinHeight="22" Padding="0" ToolTip.Tip="打开网络与连接设置；尚未检测 NAT 类型"/>
+                </Grid>
+                <!-- NAT 类型没有延迟数据：不画假折线，也不编造延迟数字。 -->
+              </StackPanel>
+            </Border>
+          </Grid>
         </StackPanel>
       </Border>
 
       <!-- 5. 实例表格：排序 / 多选 / 键盘导航 / 行内详情 -->
-      <Border x:Name="HomeInstancesCard" Grid.Row="4" Classes="card home-card flush">
+      <Border x:Name="HomeInstancesCard" Grid.Row="5" Classes="card home-card flush">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto">
           <Grid Margin="20,16,20,8" ColumnDefinitions="*,Auto">
             <icons:IconLabel Classes="section-icon" Icon="NavVersions" Text="实例列表" IconSize="20" FontSize="16" FontWeight="SemiBold"/>
@@ -281,7 +316,7 @@
                       <Border Classes="instance-badge" VerticalAlignment="Center" IsVisible="{Binding IsHomeRunning}"><TextBlock Text="运行中" Classes="label" FontSize="11" Foreground="{DynamicResource SuccessBrush}"/></Border>
                     </StackPanel>
                     <TextBlock Grid.Column="2" Text="{Binding VersionBadgeText}" Classes="num" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    <Border Grid.Column="3" Classes="instance-badge" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding LoaderBadgeText}" Classes="label" FontSize="11"/></Border>
+                    <Border Grid.Column="3" Classes="loader-badge" Background="{Binding LoaderBadgeBackground}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding LoaderBadgeText}" Foreground="{Binding LoaderBadgeForeground}" FontSize="12" VerticalAlignment="Center"/></Border>
                     <TextBlock Grid.Column="4" Text="{Binding LastPlayedText}" Classes="num" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="5" Text="{Binding SizeText}" Classes="num" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -359,37 +394,26 @@
               <Button x:Name="HomeClearFilters" Classes="quiet" Command="{Binding ClearHomeFiltersCommand}" Content="清除筛选" HorizontalAlignment="Center"/>
             </StackPanel>
           </Grid>
-
-          <Border x:Name="HomeTableFooter" Grid.Row="4" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="20,10,20,12" IsVisible="{Binding HomeIsTableView}">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
-              <TextBlock x:Name="HomeTableNote" Text="{Binding HomeTableNote}" Classes="label" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Grid.Column="1" Text="↑ ↓ 选行" Classes="label" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="2" Text="Enter 启动" Classes="label" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="3" Text="空格 详情" Classes="label" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="4" Text="Delete 删除" Classes="label" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="5" Text="Ctrl A 全选" Classes="label" VerticalAlignment="Center"/>
-            </Grid>
-          </Border>
         </Grid>
       </Border>
 
       <!-- 6. 快捷入口：保留 6 个，全部接现有命令 -->
-      <Border x:Name="HomeShortcutsCard" Grid.Row="5" Classes="card home-card">
+      <Border x:Name="HomeShortcutsCard" Grid.Row="6" Classes="card home-card">
         <Grid RowDefinitions="Auto,*" RowSpacing="12">
           <icons:IconLabel Classes="section-icon" Icon="ResourceLayers" Text="快捷入口" IconSize="20" FontSize="16" FontWeight="SemiBold"/>
           <Grid x:Name="HomeShortcuts" Grid.Row="1" ColumnDefinitions="*,*,*" RowDefinitions="*,*" ColumnSpacing="10" RowSpacing="10">
             <Button x:Name="HomeNewInstance" Grid.Row="0" Grid.Column="0" Classes="shortcut" Command="{Binding CreateInstanceCommand}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionPlus" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="新建实例" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="HomeImportModpack" Grid.Row="0" Grid.Column="1" Classes="shortcut" Command="{Binding ImportModpackCommand}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionImport" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="导入整合包" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="HomeManageMods" Grid.Row="0" Grid.Column="2" Classes="shortcut" Command="{Binding OpenSelectedModsCommand}"><StackPanel Spacing="10"><icons:UiIcon Kind="ResourceMod" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="管理模组" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="HomeManageResources" Grid.Row="1" Grid.Column="0" Classes="shortcut" Command="{Binding OpenGameResourceFolderCommand}" CommandParameter="resourcepacks" IsEnabled="{Binding HasInstances}"><StackPanel Spacing="10"><icons:UiIcon Kind="ResourceLayers" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="管理资源包" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="HomeOpenGameDirectory" Grid.Row="1" Grid.Column="1" Classes="shortcut" Command="{Binding OpenGameDirectoryCommand}" IsEnabled="{Binding HasInstances}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionFolder" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="打开游戏目录" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="HomeManageResources" Grid.Row="1" Grid.Column="0" Classes="shortcut" Command="{Binding OpenGameResourceFolderCommand}" CommandParameter="resourcepacks" IsEnabled="{Binding HasInstances}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionArchive" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="管理资源包" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="HomeOpenGameDirectory" Grid.Row="1" Grid.Column="1" Classes="shortcut" Command="{Binding OpenGameDirectoryCommand}" IsEnabled="{Binding HasInstances}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionFolderOpen" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="打开游戏目录" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="HomeDiagnostics" Grid.Row="1" Grid.Column="2" Classes="shortcut" Command="{Binding OpenSelectedDiagnosticsOrLogsCommand}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionLogs" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="查看日志" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
           </Grid>
         </Grid>
       </Border>
 
       <!-- 7. 动效规格：变量名 + 数值，便于移植 -->
-      <Border x:Name="HomeMotionSpecCard" Grid.Row="6" Classes="card home-card">
+      <Border x:Name="HomeMotionSpecCard" Grid.Row="7" Classes="card home-card">
         <Grid RowDefinitions="Auto,*" RowSpacing="12">
           <StackPanel Spacing="2">
             <icons:IconLabel Classes="section-icon" Icon="NetworkClock" Text="动效规格" IconSize="20" FontSize="16" FontWeight="SemiBold"/>

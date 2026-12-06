@@ -8,6 +8,9 @@ public sealed partial class MainViewModel
     public bool IsLightTheme => _appearance?.IsEffectiveLight ?? false;
     public bool HasInstances => Instances.Count > 0;
     public string InstanceCountText => $"{Instances.Count + HorizonInstances.Count} 个实例";
+    /// <summary>标题栏账号 chip 的两行：名称 + 角色。</summary>
+    public string AccountNameText => Account is null ? (_library?.OfflineIdentity.Name ?? "Developer") : Account.Name;
+    public string AccountRoleText => Account is null ? "离线身份" : "正版账号";
     public string WorldVersion => SelectedInstance?.BaseVersion ?? "添加你的第一个世界";
     public string WorldDisplayName => SelectedGameName;
     public bool IsModpackSelection => SelectedInstance?.IsModpack == true;
@@ -55,6 +58,10 @@ public sealed partial class MainViewModel
             }
             if (e.PropertyName == nameof(MemoryMb)) OnPropertyChanged(nameof(MemoryText));
             if (e.PropertyName == nameof(SelectedJava)) OnPropertyChanged(nameof(JavaText));
+            if (e.PropertyName is nameof(AccountText) or nameof(Account) or nameof(OfflineName) or nameof(HasAccount))
+            {
+                OnPropertyChanged(nameof(AccountNameText)); OnPropertyChanged(nameof(AccountRoleText));
+            }
             if (e.PropertyName is nameof(IsBusy) or nameof(IsSelectedGameStarting) or nameof(SelectedInstance)) {OnPropertyChanged(nameof(LaunchTitle));if(e.PropertyName==nameof(SelectedInstance))OnPropertyChanged(nameof(IsSelectedGameStarting));}
         };
         Instances.CollectionChanged += (_, _) =>
