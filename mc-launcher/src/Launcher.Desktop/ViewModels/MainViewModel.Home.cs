@@ -1,14 +1,41 @@
 using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.Application.Settings;
+using Launcher.Desktop;
 
 namespace Launcher.App.ViewModels;
+
+/// <summary>命令条上的胶囊（筛选 / 密度 / 视图）。IsActive 由 ViewModel 统一同步。</summary>
+public sealed partial class HomeChip(string key, string label) : ObservableObject
+{
+    public string Key { get; } = key;
+    public string Label { get; } = label;
+    [ObservableProperty] private bool _isActive;
+    public override string ToString() => Label;
+}
+
+/// <summary>页面底部「动效规格」卡的一行：标题 / 时长缓动 / 变换属性。</summary>
+public sealed record HomeMotionSpecItem(string Title, string Tokens, string Transform);
 
 public sealed partial class LibraryEntry
 {
     public string LoaderBadgeText => Instance.LoaderName is { Length: > 0 } loader ? loader : Instance.IsModpack ? "整合包" : "原版";
     public string VersionBadgeText => Instance.BaseVersion;
+
+    /// <summary>上次游玩：现成偏好里没有记录时如实显示「—」。</summary>
+    public string LastPlayedText => LastPlayed is { } date ? date.LocalDateTime.ToString("MM-dd HH:mm") : "—";
+    /// <summary>排序键：没有记录排到最前（升序时最先出现）。</summary>
+    public long LastPlayedKey => LastPlayed?.UtcTicks ?? long.MinValue;
+    /// <summary>占用：InstanceCard 没有大小字段，StorageCatalog 只给目录级汇总，这里如实留空。</summary>
+    public string SizeText => "—";
+
+    [ObservableProperty] private bool _isHomeChecked;
+    [ObservableProperty] private bool _isHomeCurrent;
+    [ObservableProperty] private bool _isHomeExpanded;
+    /// <summary>该实例的游戏进程是否在运行（读 _running，不新增业务状态）。</summary>
+    [ObservableProperty] private bool _isHomeRunning;
 }
 
 public sealed partial class MainViewModel
@@ -52,8 +79,143 @@ public sealed partial class MainViewModel
         ? "最近游玩 " + last.LocalDateTime.ToString("MM-dd HH:mm") : "尚无启动记录";
     public string HomeSelectionText => HasInstances ? "当前实例 · " + SelectedGameName : "先新建或导入一个游戏实例";
 
+    // ── 联机与网络状态卡：三态状态点 + 等宽延迟数字 ──────────────────────────
+    public string HomeMultiplayerDotState => Multiplayer?.HasSession == true ? "ok"
+        : Multiplayer?.EngineInstalled == true ? "warn" : "bad";
+    public string HomeLatencyDotState => Multiplayer?.LastPingMs is not { } ms ? "warn"
+        : ms <= 60 ? "ok" : ms <= 150 ? "warn" : "bad";
+    public string HomeNatDotState => "warn";
+    /// <summary>折线与等宽数字的最新样本；null 时折线不画。</summary>
+    public double? HomeLatencyValue => Multiplayer?.LastPingMs;
+    public string HomeLatencyNumberText => Multiplayer?.LastPingMs is { } ms ? ms + " ms" : "—";
+
+    // ── 当前实例条 ─────────────────────────────────────────────────────────
+    public string HomeStageName => SelectedGameName;
+    public string HomeStageVersionBadge => SelectedInstance?.BaseVersion ?? "";
+    public string HomeStageLoaderBadge => SelectedHomeEntry?.LoaderBadgeText ?? "";
+    public string HomeStageJavaBadge => SelectedJava?.ExecutablePath is not null ? SelectedJava.Title : "Java 自动";
+    public string HomeStageMemoryBadge => AllocatedMemoryText;
+    public string HomeStageIconKind => SelectedHomeEntry?.TypeIcon ?? "vanilla";
+    public Avalonia.Media.Imaging.Bitmap? HomeStageCover => SelectedHomeEntry?.Cover;
+    public bool HomeStageHasCover => HomeStageCover is not null;
+    public Avalonia.Media.Stretch HomeStageCoverStretch => SelectedHomeEntry?.CoverStretch ?? Avalonia.Media.Stretch.Uniform;
+
+    // ── 启动状态机：待机 → 准备中 → 启动中 → 运行中 ─────────────────────────
+    // 全部信号来自现有业务状态，不新增任何启动能力：
+    //   IsGameStarting(instanceId)  启动链路在飞（准备 + 进程已起但窗口未确认）
+    //   _running[versionId]         进程已起（WatchStartupAsync 退出时清掉）
+    // 「可停止」未做：启动器没有保留 IGameProcess 句柄，也没有停止命令。
+    private string _homeLaunchState = "idle";
+    private DateTimeOffset? _homeRunStartedAt;
+    private string _homeRunClockText = "00:00";
+    private DispatcherTimer? _homeRunTimer;
+
+    public string HomeLaunchState => _homeLaunchState;
+    public string HomeLaunchStateText => _homeLaunchState switch
+    {
+        "preparing" => "准备中",
+        "launching" => "启动中",
+        "running" => "运行中",
+        _ => "待机"
+    };
+    public string HomeLaunchStateDot => _homeLaunchState switch
+    {
+        "preparing" or "launching" => "warn",
+        "running" => "ok",
+        _ => "none"
+    };
+    public string HomeRunClockText => _homeRunClockText;
+    public string HomeLaunchIcon => _homeLaunchState == "running" ? "ActionCheck" : "ActionPlay";
+    public string HomeLaunchButtonText => _homeLaunchState switch
+    {
+        "preparing" => "正在准备…",
+        "launching" => "启动中…",
+        "running" => "运行中 · " + _homeRunClockText,
+        _ => "启动"
+    };
+    public bool HomeLaunchRunning => _homeLaunchState == "running";
+    public bool HomeLaunchBusy => _homeLaunchState is "preparing" or "launching";
+    /// <summary>按钮内填充：准备阶段跟随真实 ProgressPercent。</summary>
+    public double HomeLaunchFillScale => _homeLaunchState switch
+    {
+        "preparing" => Math.Clamp(ProgressPercent / 100d, 0, 1),
+        "launching" => 1,
+        _ => 0
+    };
+    public double HomeLaunchFillOpacity => HomeLaunchBusy ? 0.55 : 0;
+    /// <summary>整卡进度条：启动中展开到 92%，运行中铺满并换成成功色。</summary>
+    public double HomeLaunchBarReveal => _homeLaunchState is "launching" or "running" ? 1 : 0;
+    public double HomeLaunchBarOpacity => _homeLaunchState is "launching" or "running" ? 1 : 0;
+    public double HomeLaunchBarScale => _homeLaunchState switch
+    {
+        "launching" => 0.92,
+        "running" => 1,
+        _ => 0
+    };
+
+    // ── 命令条：搜索 / 筛选 / 排序 / 视图 / 密度 ────────────────────────────
+    [ObservableProperty] private string _homeSearchText = "";
+    [ObservableProperty] private string _homeLoaderFilter = "all";
+    [ObservableProperty] private string _homeSortKey = "name";
+    [ObservableProperty] private bool _homeSortDescending;
+    [ObservableProperty] private string _homeViewMode = "table";
+    [ObservableProperty] private string _homeDensity = "comfort";
+
+    public ObservableCollection<LibraryEntry> HomeVisibleEntries { get; } = [];
+    public ObservableCollection<HomeChip> HomeLoaderChips { get; } = new(new[]
+    {
+        new HomeChip("all", "全部"), new HomeChip("原版", "原版"), new HomeChip("Fabric", "Fabric"),
+        new HomeChip("Forge", "Forge"), new HomeChip("NeoForge", "NeoForge"), new HomeChip("Quilt", "Quilt")
+    });
+    public ObservableCollection<HomeChip> HomeDensityChips { get; } = new(new[] { new HomeChip("comfort", "舒适"), new HomeChip("dense", "紧凑") });
+    public ObservableCollection<HomeChip> HomeViewChips { get; } = new(new[] { new HomeChip("table", "表格"), new HomeChip("cards", "卡片") });
+
+    public bool HomeHasNoResults => HasInstances && HomeVisibleEntries.Count == 0;
+    public bool HomeIsTableView => HomeViewMode == "table";
+    public bool HomeIsCardsView => HomeViewMode == "cards";
+    public double HomeRowHeight => HomeDensity == "dense" ? 36 : 44;
+    public bool HomeSortNameActive => HomeSortKey == "name";
+    public bool HomeSortLastActive => HomeSortKey == "last";
+    public bool HomeSortSizeActive => HomeSortKey == "size";
+    public string HomeTableNote => $"当前筛选 {(HomeLoaderFilter == "all" ? "全部" : HomeLoaderFilter)}"
+        + (HomeSearchText.Trim().Length > 0 ? $" · 搜索「{HomeSearchText.Trim()}」" : string.Empty)
+        + $" · {HomeVisibleEntries.Count} 项";
+
+    // ── 多选与批量操作 ─────────────────────────────────────────────────────
+    private readonly HashSet<string> _homeCheckedIds = new(StringComparer.Ordinal);
+    private string? _homeCheckAnchorId;
+    public int HomeCheckedCount => _homeCheckedIds.Count;
+    public bool HomeHasChecked => _homeCheckedIds.Count > 0;
+    public bool HomeAllChecked => HomeVisibleEntries.Count > 0 && HomeVisibleEntries.All(e => e.IsHomeChecked);
+    /// <summary>移动分组目标：真实分组 + 空串（未分组）。</summary>
+    public IReadOnlyList<string> HomeGroupChoices => HomeEntries.Select(e => e.Group).Where(g => g.Length > 0)
+        .Distinct(StringComparer.CurrentCulture).OrderBy(g => g, StringComparer.CurrentCulture).Prepend(string.Empty).ToArray();
+
+    // ── 行内详情 ───────────────────────────────────────────────────────────
+    [ObservableProperty] private bool _isHomeDetailOpen;
+
+    // ── 动效规格（页面底部卡片，数值直接读 MotionTokens） ───────────────────
+    public IReadOnlyList<HomeMotionSpecItem> HomeMotionSpec { get; } =
+    [
+        new("阶梯入场", $"MotionTokens.ContentEntrance {Ms(MotionTokens.ContentEntrance)}ms · StaggerStep {Ms(MotionTokens.StaggerStep)}ms · MotionEasing.Entrance", "translateY(8px → 0) + opacity"),
+        new("行高亮块滑动", $"MotionTokens.RowHighlight {Ms(MotionTokens.RowHighlight)}ms · MotionEasing.Entrance", "TranslateTransform.Y（↑/↓ 选行）"),
+        new("行内详情展开", $"MotionTokens.RowDetail {Ms(MotionTokens.RowDetail)}ms · MotionEasing.Entrance", "RevealPanel.Progress 0 → 1（空格）"),
+        new("批量操作条", $"MotionTokens.BatchBar {Ms(MotionTokens.BatchBar)}ms · MotionEasing.Entrance", "RevealPanel 高度 0 → 48px + opacity"),
+        new("密度切换", $"MotionTokens.Density {Ms(MotionTokens.Density)}ms（token 已备，布局动画按项目规则只留给侧栏）", "行高 44px ↔ 36px 瞬时落位"),
+        new("表头排序箭头", $"MotionTokens.SortArrow {Ms(MotionTokens.SortArrow)}ms · MotionEasing.Entrance", "rotate(0 ↔ 180deg) + opacity"),
+        new("启动按钮内填充", $"MotionTokens.LaunchFill {Ms(MotionTokens.LaunchFill)}ms · MotionEasing.Linear", "ScaleTransform.ScaleX(0 → 1)"),
+        new("整卡进度条展开", $"MotionTokens.LaunchBarExpand {Ms(MotionTokens.LaunchBarExpand)}ms · MotionEasing.Entrance", "ScaleTransform.ScaleX(0 → 1)"),
+        new("整卡进度条推进", $"MotionTokens.LaunchBarProgress {Ms(MotionTokens.LaunchBarProgress)}ms · MotionEasing.Entrance", "ScaleTransform.ScaleX(0 → 0.92 → 1)"),
+        new("延迟折线生长", $"MotionTokens.Sparkline {Ms(MotionTokens.Sparkline)}ms · MotionEasing.Entrance", "环形缓冲新样本 → Control.Render 重绘"),
+        new("延迟数字", $"MotionTokens.NumberRoll {Ms(MotionTokens.NumberRoll)}ms · MotionEasing.Entrance", "等宽数字，不做位移避免抖动"),
+        new("行入场淡入", $"MotionTokens.RowFade {Ms(MotionTokens.RowFade)}ms · 错峰 {MotionTokens.RowStaggerMs}ms", "opacity 0 → 1")
+    ];
+
+    private static int Ms(TimeSpan value) => (int)value.TotalMilliseconds;
+
     private void InitializeHome()
     {
+        SyncHomeChips();
         PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(IsInstanceSection) or nameof(IsDetailOpen) or nameof(IsExperienceOpen)
@@ -66,13 +228,26 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(SelectedHomeEntry)); OnPropertyChanged(nameof(HomeSelectionText));
             }
+            if (e.PropertyName == nameof(SelectedInstance))
+            {
+                SyncHomeRowStates(); NotifyHomeStage(); RefreshHomeLaunchState();
+            }
             if (e.PropertyName is nameof(ActiveNetworkText) or nameof(DownloadSourceIndex)) OnPropertyChanged(nameof(HomeNetworkSummary));
-            if (e.PropertyName == nameof(SelectedJava)) OnPropertyChanged(nameof(HomeJavaSummary));
+            if (e.PropertyName == nameof(SelectedJava)) { OnPropertyChanged(nameof(HomeJavaSummary)); NotifyHomeStage(); }
             if (e.PropertyName == nameof(GameRoot)) OnPropertyChanged(nameof(HomeGameRootSummary));
+            if (e.PropertyName is nameof(MemoryMb) or nameof(AutomaticMemory)) NotifyHomeStage();
+            if (e.PropertyName is nameof(IsBusy) or nameof(IsSelectedGameStarting) or nameof(ProgressPercent)) RefreshHomeLaunchState();
         };
         Instances.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(AllInstancesLinkText)); OnPropertyChanged(nameof(HomeSelectionText)); };
         JavaOptions.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HomeJavaSummary));
+
+        // 启动链路的两处真实信号：进程已起（GameStarted）与进程退出（RunningGamesChanged）。
+        var started = GameStarted;
+        GameStarted = id => { started?.Invoke(id); Dispatcher.UIThread.Post(RefreshHomeLaunchState); };
+        var running = RunningGamesChanged;
+        RunningGamesChanged = () => { running?.Invoke(); Dispatcher.UIThread.Post(RefreshHomeLaunchState); };
     }
+
     private void RefreshHomeEntries()
     {
         HomeEntries.Clear();
@@ -80,12 +255,293 @@ public sealed partial class MainViewModel
             HomeEntries.Add(entry);
         OnPropertyChanged(nameof(RecentHomeEntries)); OnPropertyChanged(nameof(HomePreviewEntries));
         OnPropertyChanged(nameof(SelectedHomeEntry)); OnPropertyChanged(nameof(HomeLastPlayedText)); OnPropertyChanged(nameof(HomeSelectionText));
+        RefreshHomeVisibleEntries();
+        SyncHomeRowStates();
+        NotifyHomeStage();
+        RefreshHomeLaunchState();
     }
+
     private void NotifyHomeMultiplayer()
     {
-        foreach (var property in new[] { nameof(HomeMultiplayerStateText), nameof(HomeMultiplayerStatusIcon), nameof(HomeLatencyText), nameof(HomeHasLatency), nameof(HomeLatencyHigh), nameof(HomeLatencyStatusIcon) })
+        foreach (var property in new[] { nameof(HomeMultiplayerStateText), nameof(HomeMultiplayerStatusIcon), nameof(HomeLatencyText), nameof(HomeHasLatency), nameof(HomeLatencyHigh), nameof(HomeLatencyStatusIcon), nameof(HomeMultiplayerDotState), nameof(HomeLatencyDotState), nameof(HomeLatencyValue), nameof(HomeLatencyNumberText) })
             OnPropertyChanged(property);
     }
+
+    private void NotifyHomeStage()
+    {
+        foreach (var property in new[] { nameof(HomeStageName), nameof(HomeStageVersionBadge), nameof(HomeStageLoaderBadge), nameof(HomeStageJavaBadge), nameof(HomeStageMemoryBadge), nameof(HomeStageIconKind), nameof(HomeStageCover), nameof(HomeStageHasCover), nameof(HomeStageCoverStretch) })
+            OnPropertyChanged(property);
+    }
+
+    // ── 可见列表（搜索 + 筛选 + 排序） ─────────────────────────────────────
+    private void RefreshHomeVisibleEntries()
+    {
+        var query = HomeSearchText.Trim();
+        IEnumerable<LibraryEntry> list = HomeEntries;
+        if (HomeLoaderFilter != "all")
+            list = list.Where(e => HomeLoaderMatches(e.LoaderBadgeText, HomeLoaderFilter));
+        if (query.Length > 0)
+            list = list.Where(e => (e.Name + " " + e.VersionBadgeText + " " + e.LoaderBadgeText + " " + e.Meta + " " + e.Group)
+                .Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        var descending = HomeSortDescending;
+        list = HomeSortKey switch
+        {
+            "last" => descending ? list.OrderByDescending(e => e.LastPlayedKey) : list.OrderBy(e => e.LastPlayedKey),
+            // 现成数据里没有实例占用，排序保持稳定顺序（表头仍可点，箭头照常转）。
+            "size" => list,
+            _ => descending
+                ? list.OrderByDescending(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+                : list.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+        };
+
+        var array = list.ToArray();
+        HomeVisibleEntries.Clear();
+        foreach (var entry in array) HomeVisibleEntries.Add(entry);
+
+        // 勾选以实例 id 为准：重建 LibraryEntry 后要重新落到新对象上。
+        foreach (var entry in HomeEntries)
+            entry.IsHomeChecked = _homeCheckedIds.Contains(entry.Instance.InstanceId);
+
+        OnPropertyChanged(nameof(HomeHasNoResults));
+        OnPropertyChanged(nameof(HomeTableNote));
+        OnPropertyChanged(nameof(HomeGroupChoices));
+        NotifyHomeChecked();
+    }
+
+    private static bool HomeLoaderMatches(string badge, string filter) =>
+        filter == "原版" ? badge == "原版" : badge.StartsWith(filter, StringComparison.OrdinalIgnoreCase);
+
+    private void SyncHomeChips()
+    {
+        foreach (var chip in HomeLoaderChips) chip.IsActive = chip.Key == HomeLoaderFilter;
+        foreach (var chip in HomeDensityChips) chip.IsActive = chip.Key == HomeDensity;
+        foreach (var chip in HomeViewChips) chip.IsActive = chip.Key == HomeViewMode;
+        OnPropertyChanged(nameof(HomeRowHeight));
+        OnPropertyChanged(nameof(HomeIsTableView));
+        OnPropertyChanged(nameof(HomeIsCardsView));
+        OnPropertyChanged(nameof(HomeSortNameActive));
+        OnPropertyChanged(nameof(HomeSortLastActive));
+        OnPropertyChanged(nameof(HomeSortSizeActive));
+    }
+
+    private void SyncHomeRowStates()
+    {
+        var current = SelectedHomeEntry;
+        foreach (var entry in HomeEntries)
+        {
+            entry.IsHomeCurrent = ReferenceEquals(entry, current);
+            entry.IsHomeExpanded = IsHomeDetailOpen && ReferenceEquals(entry, current);
+        }
+    }
+
+    private void ReselectFirstVisibleHomeEntry()
+    {
+        if (HomeVisibleEntries.Count == 0) return;
+        if (HomeVisibleEntries.Any(e => e.Instance.InstanceId == SelectedInstance?.InstanceId)) return;
+        SelectHomeEntry(HomeVisibleEntries[0]);
+    }
+
+    partial void OnHomeSearchTextChanged(string value) { IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeLoaderFilterChanged(string value) { SyncHomeChips(); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeSortKeyChanged(string value) { SyncHomeChips(); IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeSortDescendingChanged(bool value) { IsHomeDetailOpen = false; RefreshHomeVisibleEntries(); ReselectFirstVisibleHomeEntry(); }
+    partial void OnHomeViewModeChanged(string value) { SyncHomeChips(); }
+    partial void OnHomeDensityChanged(string value) { SyncHomeChips(); }
+    partial void OnIsHomeDetailOpenChanged(bool value) => SyncHomeRowStates();
+
+    [RelayCommand] private void SetHomeLoaderFilter(string? key) { if (key is not null) HomeLoaderFilter = key; }
+    [RelayCommand] private void SetHomeDensity(string? key) { if (key is not null) HomeDensity = key; }
+    [RelayCommand] private void SetHomeViewMode(string? key) { if (key is not null) HomeViewMode = key; }
+    [RelayCommand] private void ToggleHomeSort(string? key)
+    {
+        if (key is null) return;
+        if (HomeSortKey == key) { HomeSortDescending = !HomeSortDescending; return; }
+        HomeSortKey = key;
+        // 上次游玩 / 占用 第一次点就是降序：升序在这里没有任何信息量。
+        HomeSortDescending = key is "last" or "size";
+    }
+    [RelayCommand] private void ClearHomeFilters() { HomeSearchText = string.Empty; HomeLoaderFilter = "all"; }
+    [RelayCommand] private void ClearHomeSearch() => HomeSearchText = string.Empty;
+
+    // ── 选行 / 多选 ────────────────────────────────────────────────────────
+    private void SetHomeChecked(LibraryEntry entry, bool value)
+    {
+        if (value) _homeCheckedIds.Add(entry.Instance.InstanceId); else _homeCheckedIds.Remove(entry.Instance.InstanceId);
+        entry.IsHomeChecked = value;
+        NotifyHomeChecked();
+    }
+
+    private void NotifyHomeChecked()
+    {
+        OnPropertyChanged(nameof(HomeCheckedCount));
+        OnPropertyChanged(nameof(HomeHasChecked));
+        OnPropertyChanged(nameof(HomeAllChecked));
+    }
+
+    [RelayCommand] private void SelectHomeRow(LibraryEntry? entry) { if (entry is not null) SelectHomeEntry(entry); }
+
+    [RelayCommand] private void MoveHomeSelection(int delta)
+    {
+        var list = HomeVisibleEntries.ToArray();
+        if (list.Length == 0) return;
+        var index = Array.FindIndex(list, e => e.Instance.InstanceId == SelectedInstance?.InstanceId);
+        index = index < 0 ? 0 : Math.Clamp(index + delta, 0, list.Length - 1);
+        SelectHomeEntry(list[index]);
+    }
+
+    [RelayCommand] private void ToggleHomeCheck(LibraryEntry? entry)
+    {
+        if (entry is null) return;
+        SetHomeChecked(entry, !entry.IsHomeChecked);
+        _homeCheckAnchorId = entry.Instance.InstanceId;
+    }
+
+    [RelayCommand] private void RangeHomeCheck(LibraryEntry? entry)
+    {
+        if (entry is null) return;
+        var list = HomeVisibleEntries.ToArray();
+        var anchorId = _homeCheckAnchorId ?? SelectedInstance?.InstanceId ?? entry.Instance.InstanceId;
+        var from = Array.FindIndex(list, e => e.Instance.InstanceId == anchorId);
+        var to = Array.FindIndex(list, e => ReferenceEquals(e, entry));
+        if (from < 0 || to < 0) { ToggleHomeCheck(entry); return; }
+        var low = Math.Min(from, to);
+        var high = Math.Max(from, to);
+        for (var i = 0; i < list.Length; i++)
+            if (i >= low && i <= high) SetHomeChecked(list[i], true);
+        _homeCheckAnchorId = entry.Instance.InstanceId;
+    }
+
+    [RelayCommand] private void CheckAllHome()
+    {
+        foreach (var entry in HomeVisibleEntries) SetHomeChecked(entry, true);
+        _homeCheckAnchorId = HomeVisibleEntries.LastOrDefault()?.Instance.InstanceId;
+    }
+
+    [RelayCommand] private void ClearHomeChecks()
+    {
+        _homeCheckedIds.Clear();
+        _homeCheckAnchorId = null;
+        foreach (var entry in HomeEntries) entry.IsHomeChecked = false;
+        NotifyHomeChecked();
+    }
+
+    [RelayCommand] private void ToggleHomeCheckAll()
+    {
+        if (HomeHasChecked) ClearHomeChecks(); else CheckAllHome();
+    }
+
+    private LibraryEntry? FirstHomeChecked() => HomeVisibleEntries.FirstOrDefault(e => e.IsHomeChecked);
+
+    [RelayCommand] private async Task LaunchHomeCurrentAsync()
+    {
+        if (SelectedHomeEntry is not { } entry) return;
+        await QuickLaunchEntryCommand.ExecuteAsync(entry);
+    }
+
+    [RelayCommand] private void DeleteHomeCurrent()
+    {
+        if (SelectedHomeEntry is not { } entry) return;
+        DeleteHomeEntryCommand.Execute(entry);
+    }
+
+    [RelayCommand] private void ToggleHomeDetail() => IsHomeDetailOpen = !IsHomeDetailOpen;
+
+    // ── 批量操作条 ─────────────────────────────────────────────────────────
+    // 现成命令都是单实例的：启动 / 导出 / 删除 只作用于第一个已选项，
+    // 移动分组逐个复用 SaveGamePresentationCommand；「停用」没有对应业务能力。
+    [RelayCommand] private async Task HomeBatchLaunchAsync()
+    {
+        if (FirstHomeChecked() is not { } entry) return;
+        await QuickLaunchEntryCommand.ExecuteAsync(entry);
+    }
+
+    [RelayCommand] private async Task HomeBatchExportAsync()
+    {
+        if (FirstHomeChecked() is not { } entry) return;
+        await ExportHomeEntryCommand.ExecuteAsync(entry);
+    }
+
+    [RelayCommand] private void HomeBatchDelete()
+    {
+        if (FirstHomeChecked() is not { } entry) return;
+        DeleteHomeEntryCommand.Execute(entry);
+    }
+
+    [RelayCommand] private void HomeBatchGroup(string? group)
+    {
+        if (group is null) return;
+        var targets = HomeVisibleEntries.Where(e => e.IsHomeChecked).ToArray();
+        if (targets.Length == 0) return;
+        var previous = SelectedInstance;
+        foreach (var entry in targets)
+        {
+            if (!SelectHomeEntry(entry)) continue;
+            GameGroupName = group;
+            SaveGamePresentationCommand.Execute(null);
+        }
+        if (previous is not null) SelectedInstance = previous;
+        ClearHomeChecks();
+    }
+
+    // ── 启动状态机 ─────────────────────────────────────────────────────────
+    public bool IsInstanceRunning(InstanceCard instance)
+    {
+        lock (_running) return _running.ContainsKey(instance.VersionId);
+    }
+
+    private void RefreshHomeLaunchState()
+    {
+        var state = "idle";
+        if (SelectedInstance is { } instance)
+        {
+            var running = IsInstanceRunning(instance);
+            var starting = IsGameStarting(instance.InstanceId);
+            state = running ? (starting ? "launching" : "running") : starting ? "preparing" : "idle";
+        }
+
+        foreach (var entry in HomeEntries) entry.IsHomeRunning = IsInstanceRunning(entry.Instance);
+        if (!string.Equals(state, _homeLaunchState, StringComparison.Ordinal))
+        {
+            _homeLaunchState = state;
+            if (state is "launching" or "running") { _homeRunStartedAt ??= DateTimeOffset.UtcNow; StartHomeRunTimer(); }
+            else { _homeRunStartedAt = null; StopHomeRunTimer(); }
+            foreach (var property in new[]
+            {
+                nameof(HomeLaunchState), nameof(HomeLaunchStateText), nameof(HomeLaunchStateDot), nameof(HomeLaunchIcon),
+                nameof(HomeLaunchButtonText), nameof(HomeLaunchRunning), nameof(HomeLaunchBusy), nameof(HomeLaunchFillScale),
+                nameof(HomeLaunchFillOpacity), nameof(HomeLaunchBarReveal), nameof(HomeLaunchBarOpacity), nameof(HomeLaunchBarScale)
+            }) OnPropertyChanged(property);
+        }
+        UpdateHomeRunClock();
+    }
+
+    private void UpdateHomeRunClock()
+    {
+        var elapsed = _homeRunStartedAt is { } start ? DateTimeOffset.UtcNow - start : TimeSpan.Zero;
+        var text = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+        if (string.Equals(text, _homeRunClockText, StringComparison.Ordinal)) return;
+        _homeRunClockText = text;
+        OnPropertyChanged(nameof(HomeRunClockText));
+        OnPropertyChanged(nameof(HomeLaunchButtonText));
+    }
+
+    private void StartHomeRunTimer()
+    {
+        if (_homeRunTimer is not null) return;
+        _homeRunTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _homeRunTimer.Tick += (_, _) => UpdateHomeRunClock();
+        _homeRunTimer.Start();
+    }
+
+    private void StopHomeRunTimer()
+    {
+        _homeRunTimer?.Stop();
+        _homeRunTimer = null;
+        _homeRunClockText = "00:00";
+        OnPropertyChanged(nameof(HomeRunClockText));
+    }
+
     partial void OnIsHomeSectionChanged(bool value) => NotifyWorkspaceNavigation();
     [RelayCommand] private void ShowHome()
     {
