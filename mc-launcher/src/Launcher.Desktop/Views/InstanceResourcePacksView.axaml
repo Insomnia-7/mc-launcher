@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Launcher.App.ViewModels" xmlns:icons="using:Launcher.Desktop.Controls" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.InstanceResourcePacksView">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <StackPanel Spacing="10">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="4">
+          <TextBlock Text="资源包与光影" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding ResourcePackSummary}" Classes="muted" FontSize="12"/>
+        </StackPanel>
+        <Button x:Name="ResourcePackRefreshButton" Grid.Column="1" Classes="quiet" Command="{Binding RefreshResourcePacksCommand}" Content="刷新"/>
+        <Button x:Name="ResourcePackAddButton" Grid.Column="2" Classes="primary" Command="{Binding ShowDownloadsCommand}" Content="添加资源"/>
+      </Grid>
+      <WrapPanel>
+        <Button x:Name="ResourcePackOpenFolderButton" Command="{Binding OpenGameResourceFolderCommand}" CommandParameter="resourcepacks" Content="打开资源包目录" Margin="0,0,6,6"/>
+        <Button x:Name="ShaderPackOpenFolderButton" Command="{Binding OpenGameResourceFolderCommand}" CommandParameter="shaderpacks" Content="打开光影目录" Margin="0,0,6,6"/>
+      </WrapPanel>
+      <TextBlock Text="这里按文件原样列出实例里的资源包与光影包；启用顺序与开关在游戏内「资源包」设置里调整。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+    </StackPanel>
+    <ListBox x:Name="ResourcePackList" Grid.Row="1" ItemsSource="{Binding ResourcePackRows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ResourcePackRow">
+          <Border Padding="4,10" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0" Background="{DynamicResource FieldBrush}" CornerRadius="6" Padding="7,3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Kind}" FontSize="11"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="5">
+                <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Path}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+              <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Classes="muted" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="ResourcePackEmptyState" Grid.Row="2" Text="把 .zip 资源包放进 .minecraft/resourcepacks，或用「添加资源」从资源页安装。" Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasResourcePacks}"/>
+  </Grid>
+</UserControl>

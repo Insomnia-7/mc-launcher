@@ -25,6 +25,8 @@
     <SolidColorBrush x:Key="SelectedBrush" Color="#12000000" />
     <!-- 侧栏选中 pill：细灰底，和 4×24 蓝色竖条配对（大纲 §1.3） -->
     <SolidColorBrush x:Key="NavSelectedBrush" Color="#E0E0E0" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#1A6C5CE7" />
+    <SolidColorBrush x:Key="AccentLineBrush" Color="#476C5CE7" />
     <SolidColorBrush x:Key="OverlayBrush" Color="#990D0D0D" />
     <SolidColorBrush x:Key="ScrimBrush" Color="#33000000" />
     <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
@@ -196,9 +198,10 @@
     <Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="BorderThickness" Value="0" /><Setter Property="MinHeight" Value="38" />
   </Style>
   <Style Selector="Button.nav:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}" /></Style>
-  <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource NavSelectedBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Style>
-  <Style Selector="Button.nav.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource NavSelectedBrush}" /></Style>
-  <Style Selector="Button.nav.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource NavSelectedBrush}" /></Style>
+  <!-- 选中态只由 MainWindow 的 NavSelection pill 表达（半透明强调色，画在导航项之上）；按钮自身保持透明，避免双层底色。 -->
+  <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Style>
+  <Style Selector="Button.nav.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /></Style>
+  <Style Selector="Button.nav.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource ClearHoverBrush}" /></Style>
   <!--
     内容区里的方块与列表行（资源列表、游戏库卡片）只做按下水波纹，悬停不铺灰底：
     鼠标扫过整排卡片时一片灰会盖掉封面与文字，读起来像被选中。

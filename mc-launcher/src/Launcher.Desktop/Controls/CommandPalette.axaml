@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="using:Launcher.Desktop.Controls"
+             x:Class="Launcher.Desktop.Controls.CommandPalette"
+             IsVisible="False">
+  <!--
+    全局命令面板（Ctrl K）。结构对齐 fangyu-ui-demos/ac-light.html 的 .pal-overlay / .palette：
+    遮罩 + 560px 面板（输入行 / 结果列表 / 快捷键页脚），结果行由代码构建。
+    动效统一走 MotionTokens.Palette* 与 MotionEasing，关闭动画时直接切换。
+  -->
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem.palette-item">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Margin" Value="0,2" />
+    </Style>
+    <Style Selector="Border.palette-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="Height" Value="40" />
+    </Style>
+    <Style Selector="Border.palette-row.sel">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="Border.palette-bar">
+      <Setter Property="Width" Value="2" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,9" />
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.palette-row.sel Border.palette-bar">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="icons|UiIcon.palette-icon">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.palette-row.sel icons|UiIcon.palette-icon">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.palette-name">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.palette-hint">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.palette-group">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="Margin" Value="10,8,10,6" />
+      <Setter Property="LetterSpacing" Value="0.4" />
+    </Style>
+    <Style Selector="Border.palette-kbd">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+  </UserControl.Styles>
+  <Grid>
+    <Border x:Name="PaletteScrim" Background="#471B1E27" PointerPressed="OnScrimPressed" />
+    <Border x:Name="PalettePanel" Width="560" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,88,0,0"
+            Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+            CornerRadius="16" BoxShadow="0 20 80 0 #40000000">
+      <Grid RowDefinitions="Auto,Auto,Auto">
+        <Border Grid.Row="0" Padding="16,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <icons:UiIcon Kind="ActionSearch" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+            <TextBox x:Name="PaletteInput" Grid.Column="1" Background="Transparent" BorderThickness="0" MinHeight="0" Padding="0"
+                     FontSize="15" VerticalAlignment="Center" PlaceholderText="搜索实例或输入命令…"
+                     AutomationProperties.Name="命令面板输入" />
+            <Border Grid.Column="2" Classes="palette-kbd" VerticalAlignment="Center">
+              <TextBlock Text="Esc" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
+            </Border>
+          </Grid>
+        </Border>
+        <Grid Grid.Row="1" MaxHeight="336">
+          <ScrollViewer x:Name="PaletteScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="PaletteList" Margin="8,6,8,8" />
+          </ScrollViewer>
+          <TextBlock x:Name="PaletteEmpty" IsVisible="False" Text="无匹配结果 · 试试「日志」「1.21」「启动」"
+                     HorizontalAlignment="Center" Margin="0,26" FontSize="13" Foreground="{DynamicResource MutedBrush}" />
+        </Grid>
+        <Border Grid.Row="2" Padding="16,10" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="14">
+            <TextBlock Text="↑ ↓ 选择" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Grid.Column="1" Text="Enter 执行" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Grid.Column="2" Text="Esc 关闭" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock x:Name="PaletteCount" Grid.Column="4" Text="0 项" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

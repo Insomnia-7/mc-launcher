@@ -115,8 +115,12 @@ public static class MotionEasing
 public static class MotionPreferences
 {
     private static string _mode = "smooth";
+    private static bool _stagger = true;
     public static event Action? Changed;
     public static string Mode { get => _mode; set { if (_mode == value) return; _mode = value; Changed?.Invoke(); } }
+
+    /// <summary>交错入场开关：关掉后所有模块同时入场（不再逐个错峰）。默认开。</summary>
+    public static bool Stagger { get => _stagger; set { if (_stagger == value) return; _stagger = value; Changed?.Invoke(); } }
 
     /// <summary>三档开关的唯一判定点：流畅 / 跟随系统 / 关闭。</summary>
     public static bool Enabled => Mode == "smooth" || (Mode == "system" && SystemAnimationsEnabled());
@@ -232,7 +236,8 @@ public static class Motion
 
         async Task Enter(Control item, int index)
         {
-            if (index > 0) await Task.Delay(MotionTokens.StaggerStep * index, cancel.Token);
+            // 交错关闭时不再逐项等待：所有模块同时入场（时长与曲线不变）。
+            if (index > 0 && MotionPreferences.Stagger) await Task.Delay(MotionTokens.StaggerStep * index, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             Controls.AnimatedContentHost.Move(item, 0, 1, 8, 0, MotionTokens.ContentEntrance, MotionEasing.Entrance);
             await Task.Delay(MotionTokens.ContentEntrance, cancel.Token);

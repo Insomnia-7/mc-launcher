@@ -1,20 +1,84 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Launcher.App.ViewModels" xmlns:icons="using:Launcher.Desktop.Controls" xmlns:local="using:Launcher.Desktop" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.GameDetailView">
-  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="24">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel Spacing="10"><Button x:Name="BackToLibraryButton" Classes="link" Command="{Binding ShowInstancesCommand}" Content="‹ 实例" HorizontalAlignment="Left" Padding="0"/><TextBlock x:Name="GameDetailTitle" Text="{Binding SelectedGameName}" Classes="page-title" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding SelectedGameMeta}" Classes="muted"/></StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom"><Button x:Name="DetailLaunchButton" Classes="primary" icons:ButtonFeedback.TrackCommand="False" Command="{Binding LaunchCommand}" Height="44"><icons:IconLabel Classes.busy="{Binding IsSelectedGameStarting}" Icon="ActionPlay" Text="{Binding LaunchTitle}" Foreground="{Binding $parent[Button].Foreground}"/></Button><Button x:Name="GameMoreButton" Content="···" ToolTip.Tip="实例操作"><Button.Flyout><MenuFlyout><MenuItem Header="打开游戏目录" Command="{Binding OpenGameDirectoryCommand}"/><MenuItem Header="导出备份" Command="{Binding ExportInstanceCommand}"/><MenuItem Header="创建试装副本" Command="{Binding OpenCloneEditorCommand}"/><Separator/><MenuItem Header="删除实例…" Command="{Binding DeleteInstanceCommand}"/></MenuFlyout></Button.Flyout></Button></StackPanel>
+  <UserControl.Styles>
+    <!-- 页头：图标、徽标与标题卡（对齐 ac-light 的 .inst-title / .ico-sq / .tag） -->
+    <Style Selector="Border.detail-title"><Setter Property="Padding" Value="14,16"/><Setter Property="CornerRadius" Value="14"/></Style>
+    <Style Selector="Border.detail-icon"><Setter Property="Width" Value="44"/><Setter Property="Height" Value="44"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="ClipToBounds" Value="True"/></Style>
+    <Style Selector="Border.detail-badge"><Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="Padding" Value="7,3"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+
+    <!-- 顶部标签：透明底、hover 出底色，选中只靠字重 + 指示条（对齐 .tab / .tab[aria-selected]） -->
+    <Style Selector="Button.detail-tab">
+      <Setter Property="Height" Value="38"/><Setter Property="MinHeight" Value="38"/><Setter Property="Padding" Value="16,0"/>
+      <Setter Property="CornerRadius" Value="8,8,0,0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="FontSize" Value="13"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.detail-tab /template/ Border#AmbientShadow, Button.detail-tab /template/ Border#HoverShadow, Button.detail-tab /template/ Border#TopHighlight"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="Button.detail-tab:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="#00000000"/></Style>
+    <Style Selector="Button.detail-tab.active"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Background" Value="Transparent"/></Style>
+    <Style Selector="Button.detail-tab.active /template/ Border#Surface"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="#00000000"/></Style>
+    <Style Selector="Button.detail-tab.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="#00000000"/></Style>
+    <!-- 次级标签（设置 / 日志与诊断 / 整合包更新）：同一行右对齐，字号小一档，选中用底色区分 -->
+    <Style Selector="Button.detail-tab.secondary"><Setter Property="Padding" Value="12,0"/><Setter Property="FontSize" Value="12"/><Setter Property="CornerRadius" Value="8"/></Style>
+    <Style Selector="Button.detail-tab.secondary.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}"/><Setter Property="BorderBrush" Value="#00000000"/></Style>
+    <Style Selector="Button.detail-tab.secondary.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource SelectedBrush}"/><Setter Property="BorderBrush" Value="#00000000"/></Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="DetailBody" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+    <!-- 0 页头：返回 + 面包屑 + 实例身份 + 主操作 -->
+    <StackPanel x:Name="DetailHeader" Spacing="12">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Button x:Name="BackToLibraryButton" Classes="quiet" Command="{Binding ShowInstancesCommand}" Content="‹ 返回" Height="30" MinHeight="30" Padding="10,0" HorizontalContentAlignment="Center"/>
+        <TextBlock Text="游戏库" Classes="muted" VerticalAlignment="Center"/>
+        <TextBlock Text="›" Classes="muted" VerticalAlignment="Center"/>
+        <TextBlock x:Name="DetailBreadcrumbCurrent" Text="{Binding SelectedGameName}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <Border Classes="card detail-title">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+          <Border Classes="detail-icon" VerticalAlignment="Center">
+            <Grid>
+              <Image Source="{Binding SelectedGameCover}" Stretch="{Binding SelectedGameCoverStretch}" IsVisible="{Binding HasGameCover}"/>
+              <icons:InstanceTypeIcon Kind="{Binding DetailIconKind}" Width="26" Height="26" IsVisible="{Binding !HasGameCover}"/>
+            </Grid>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+            <TextBlock x:Name="GameDetailTitle" Text="{Binding SelectedGameName}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Border Classes="detail-badge"><TextBlock Text="{Binding DetailVersionBadge}" FontSize="11"/></Border>
+              <Border Classes="detail-badge"><TextBlock Text="{Binding DetailLoaderBadge}" FontSize="11"/></Border>
+              <TextBlock Text="{Binding SelectedGameStatus}" Classes="muted" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button x:Name="DetailLaunchButton" Classes="primary" icons:ButtonFeedback.TrackCommand="False" Command="{Binding LaunchCommand}" Height="44" MinHeight="44"><icons:IconLabel Classes.busy="{Binding IsSelectedGameStarting}" Icon="ActionPlay" Text="{Binding LaunchTitle}" Foreground="{Binding $parent[Button].Foreground}"/></Button>
+            <Button x:Name="DetailOpenDirectoryButton" Command="{Binding OpenGameDirectoryCommand}" Content="打开游戏目录"/>
+            <Button x:Name="DetailViewLogButton" Command="{Binding SelectDetailTabCommand}" CommandParameter="4" Content="查看日志"/>
+            <Button x:Name="GameMoreButton" Content="···" ToolTip.Tip="实例操作"><Button.Flyout><MenuFlyout><MenuItem Header="打开游戏目录" Command="{Binding OpenGameDirectoryCommand}"/><MenuItem Header="导出备份" Command="{Binding ExportInstanceCommand}"/><MenuItem Header="创建试装副本" Command="{Binding OpenCloneEditorCommand}"/><Separator/><MenuItem Header="删除实例…" Command="{Binding DeleteInstanceCommand}"/></MenuFlyout></Button.Flyout></Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- 1 顶部标签：四标签 + 滑动指示条；次级标签右对齐 -->
+    <Grid Grid.Row="1" x:Name="DetailTabStrip" ColumnDefinitions="Auto,*,Auto">
+      <Border Grid.ColumnSpan="3" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
+      <Grid x:Name="DetailPrimaryTabHost" Grid.Column="0">
+        <icons:TabIndicator x:Name="DetailTabIndicator" Height="2" CornerRadius="1" Background="{DynamicResource AccentFillBrush}" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <Button x:Name="OverviewDetailTab" Classes="detail-tab" Classes.active="{Binding IsOverviewTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="0" Content="概览"/>
+          <Button x:Name="ModsDetailTab" Classes="detail-tab" Classes.active="{Binding IsModsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="1" Content="模组"/>
+          <Button x:Name="BackupsDetailTab" Classes="detail-tab" Classes.active="{Binding IsBackupsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="2" Content="存档"/>
+          <Button x:Name="ResourcePacksDetailTab" Classes="detail-tab" Classes.active="{Binding IsResourcePacksDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="6" Content="资源包"/>
+        </StackPanel>
+      </Grid>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button x:Name="SettingsDetailTab" Classes="detail-tab secondary" Classes.active="{Binding IsSettingsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="3" Content="设置"/>
+        <Button x:Name="DiagnosticsDetailTab" Classes="detail-tab secondary" Classes.active="{Binding IsDiagnosticsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="4" Content="日志与诊断"/>
+        <Button x:Name="PackDetailTab" IsVisible="{Binding IsModpackSelection}" Classes="detail-tab secondary" Classes.active="{Binding IsPackDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="5" Content="整合包更新"/>
+      </StackPanel>
     </Grid>
-    <Grid x:Name="DetailBody" Grid.Row="1" ColumnDefinitions="148,*" ColumnSpacing="24">
-      <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="0,0,12,0"><ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">    <StackPanel Spacing="4">
-      <Button x:Name="PackDetailTab" IsVisible="{Binding IsModpackSelection}" Classes="nav" Classes.active="{Binding IsPackDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="5" Content="整合包更新" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-      <Button x:Name="OverviewDetailTab" Classes="nav" Classes.active="{Binding IsOverviewTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="0" Content="概览" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-      <Button x:Name="ModsDetailTab" Classes="nav" Classes.active="{Binding IsModsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="1" Content="模组与资源" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-      <Button x:Name="BackupsDetailTab" Classes="nav" Classes.active="{Binding IsBackupsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="2" Content="存档与备份" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-      <Button x:Name="SettingsDetailTab" Classes="nav" Classes.active="{Binding IsSettingsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="3" Content="设置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-      <Button x:Name="DiagnosticsDetailTab" Classes="nav" Classes.active="{Binding IsDiagnosticsDetailTab}" Command="{Binding SelectDetailTabCommand}" CommandParameter="4" Content="日志与诊断" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-</StackPanel></ScrollViewer></Border>
-      <Grid Grid.Column="1">
-        <ScrollViewer IsVisible="{Binding IsOverviewTab}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="20">
+
+    <!-- 2 标签内容 -->
+    <Grid Grid.Row="2" x:Name="DetailContent">
+      <ScrollViewer x:Name="OverviewPanel" IsVisible="{Binding IsOverviewTab}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="20">
         <Border x:Name="CloneEditor" Classes="card" IsVisible="{Binding IsCloneEditorOpen}">
           <StackPanel Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
@@ -39,16 +103,17 @@
           </StackPanel>
         </Border>
 
-          <Border Classes="card"><Grid x:Name="InstancePresentationLayout" ColumnDefinitions="*,180" ColumnSpacing="24">
-            <StackPanel Spacing="16"><TextBlock Text="实例信息" Classes="section-title"/><TextBlock Text="{Binding SelectedGameStatus}" Classes="label"/><StackPanel Spacing="6"><TextBlock Text="显示名称" Classes="label"/><TextBox x:Name="GameNameInput" Text="{Binding GameDisplayName}" PlaceholderText="留空使用默认名称" MaxLength="80"/></StackPanel><StackPanel Spacing="6"><TextBlock Text="分组" Classes="label"/><TextBox Text="{Binding GameGroupName}" PlaceholderText="例如：生存、建筑" MaxLength="32"/></StackPanel><Button x:Name="SaveInstancePresentationButton" Classes="primary" Command="{Binding SaveGamePresentationCommand}" Content="保存信息" HorizontalAlignment="Left"/></StackPanel>
-            <StackPanel x:Name="InstanceCoverEditor" Grid.Column="1" Spacing="12"><Border Height="130" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource FieldBrush}"><Grid><Image Source="{Binding SelectedGameCover}" Stretch="{Binding SelectedGameCoverStretch}" IsVisible="{Binding HasGameCover}"/><icons:WorldArt IsVisible="{Binding !HasGameCover}"/></Grid></Border><Button Command="{Binding ChooseGameCoverCommand}" Content="更换封面"/><Button Classes="link" Command="{Binding RemoveGameCoverCommand}" Content="恢复默认"/></StackPanel>
-          </Grid></Border>
-          <Border Background="{DynamicResource FieldBrush}" CornerRadius="10" Padding="16"><Grid ColumnDefinitions="*,*" ColumnSpacing="20"><StackPanel Spacing="8"><TextBlock Text="内存" Classes="label"/><TextBlock Text="{Binding MemoryText}" FontSize="20" FontWeight="SemiBold"/></StackPanel><StackPanel Grid.Column="1" Spacing="8"><TextBlock Text="Java 运行环境" Classes="label"/><TextBlock Text="{Binding JavaText}" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></Border>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><StackPanel Spacing="6"><TextBlock Text="游戏账号" Classes="label"/><TextBlock Text="{Binding AccountText}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding AccountDetail}" Classes="label" TextWrapping="Wrap"/></StackPanel><Button Grid.Column="1" Command="{Binding OpenAccountsCommand}" Content="切换账号" VerticalAlignment="Center"/></Grid>
-        </StackPanel></ScrollViewer>
-        <TransitioningContentControl x:Name="DetailTabHost" IsVisible="{Binding !IsOverviewTab}"/>
-      </Grid>
+        <Border Classes="card"><Grid x:Name="InstancePresentationLayout" ColumnDefinitions="*,180" ColumnSpacing="24">
+          <StackPanel Spacing="16"><TextBlock Text="实例信息" Classes="section-title"/><TextBlock Text="{Binding SelectedGameStatus}" Classes="label"/><StackPanel Spacing="6"><TextBlock Text="显示名称" Classes="label"/><TextBox x:Name="GameNameInput" Text="{Binding GameDisplayName}" PlaceholderText="留空使用默认名称" MaxLength="80"/></StackPanel><StackPanel Spacing="6"><TextBlock Text="分组" Classes="label"/><TextBox Text="{Binding GameGroupName}" PlaceholderText="例如：生存、建筑" MaxLength="32"/></StackPanel><Button x:Name="SaveInstancePresentationButton" Classes="primary" Command="{Binding SaveGamePresentationCommand}" Content="保存信息" HorizontalAlignment="Left"/></StackPanel>
+          <StackPanel x:Name="InstanceCoverEditor" Grid.Column="1" Spacing="12"><Border Height="130" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource FieldBrush}"><Grid><Image Source="{Binding SelectedGameCover}" Stretch="{Binding SelectedGameCoverStretch}" IsVisible="{Binding HasGameCover}"/><icons:WorldArt IsVisible="{Binding !HasGameCover}"/></Grid></Border><Button Command="{Binding ChooseGameCoverCommand}" Content="更换封面"/><Button Classes="link" Command="{Binding RemoveGameCoverCommand}" Content="恢复默认"/></StackPanel>
+        </Grid></Border>
+        <Border Background="{DynamicResource FieldBrush}" CornerRadius="10" Padding="16"><Grid ColumnDefinitions="*,*" ColumnSpacing="20"><StackPanel Spacing="8"><TextBlock Text="内存" Classes="label"/><TextBlock Text="{Binding MemoryText}" FontSize="20" FontWeight="SemiBold"/></StackPanel><StackPanel Grid.Column="1" Spacing="8"><TextBlock Text="Java 运行环境" Classes="label"/><TextBlock Text="{Binding JavaText}" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></Border>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><StackPanel Spacing="6"><TextBlock Text="游戏账号" Classes="label"/><TextBlock Text="{Binding AccountText}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding AccountDetail}" Classes="label" TextWrapping="Wrap"/></StackPanel><Button Grid.Column="1" Command="{Binding OpenAccountsCommand}" Content="切换账号" VerticalAlignment="Center"/></Grid>
+      </StackPanel></ScrollViewer>
+      <TransitioningContentControl x:Name="DetailTabHost" IsVisible="{Binding !IsOverviewTab}"/>
     </Grid>
-    <StackPanel Grid.Row="2" Spacing="8"><icons:ActivityProgressBar IsVisible="{Binding ExperienceBusy}" IsIndeterminate="True" Height="3"/><TextBlock Text="{Binding WorkspaceHint}" Classes="optional" TextWrapping="Wrap"/><TextBlock Text="{Binding ExperienceHint}" Classes="optional" FontSize="12" TextWrapping="Wrap" MaxHeight="50"/></StackPanel>
+
+    <!-- 3 底部提示 -->
+    <StackPanel Grid.Row="3" Spacing="8"><icons:ActivityProgressBar IsVisible="{Binding ExperienceBusy}" IsIndeterminate="True" Height="3"/><TextBlock Text="{Binding WorkspaceHint}" Classes="optional" TextWrapping="Wrap"/><TextBlock Text="{Binding ExperienceHint}" Classes="optional" FontSize="12" TextWrapping="Wrap" MaxHeight="50"/></StackPanel>
   </Grid>
 </UserControl>

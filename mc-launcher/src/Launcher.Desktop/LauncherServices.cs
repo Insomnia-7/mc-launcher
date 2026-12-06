@@ -51,10 +51,11 @@ internal static class LauncherServices
             cacheDirectory: Path.Combine(AppPaths.CacheDirectory, "meta"),
             urlRewriter: sp.GetRequiredService<IUrlRewriter>()));
         // 游戏依赖、整合包和模组跟随当前下载源，加载器安装器本体单独请求官方地址。
+        // 「单任务内并发」设置只映射到 DownloadOptions.MaxConcurrency：改动后下一批下载生效，不用重启。
         services.AddSingleton<IDownloader>(sp => new RewritingDownloader(
-            new HttpDownloader(
+            new TunableDownloader(
                 sp.GetRequiredService<HttpClient>(),
-                new DownloadOptions(MaxConcurrency: 16)),
+                () => MainViewModel.ResolveDownloadConcurrency(AppPaths.DataDirectory)),
             () => sp.GetRequiredService<IUrlRewriter>()));
 
         // 额外扫描数据目录下的 java/<major>/bin/java.exe（JavaProvisioner 装在这）

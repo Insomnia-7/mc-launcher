@@ -59,7 +59,7 @@ public enum ThemeMode
     Dark
 }
 
-public sealed record AppearanceSettings(string ThemeId = "ocean", ThemeDefinition? CustomTheme = null, string? WallpaperFile = null, double WallpaperOpacity = 0.55, string MotionMode = "smooth", bool SidebarCollapsed = false, string ThemeMode = "auto")
+public sealed record AppearanceSettings(string ThemeId = "ocean", ThemeDefinition? CustomTheme = null, string? WallpaperFile = null, double WallpaperOpacity = 0.55, string MotionMode = "smooth", bool SidebarCollapsed = false, string ThemeMode = "auto", bool Stagger = true, bool MinimizeAfterLaunch = false)
 {
     public AppearanceSettings Validate()
     {
