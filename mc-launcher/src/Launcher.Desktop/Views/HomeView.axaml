@@ -87,7 +87,7 @@
 
   <ScrollViewer x:Name="HomeScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                 Focusable="True">
-    <Grid x:Name="HomeLayout" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="14" Margin="18,12,22,28" MaxWidth="1440" HorizontalAlignment="Stretch">
+    <Grid x:Name="HomeLayout" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="14" Margin="18,12,22,28" MaxWidth="1440" HorizontalAlignment="Stretch">
 
       <!-- 1. 紧凑横幅：96px，透明背景、无 Image 子节点（StartupChecks 断言）。 -->
       <Border x:Name="HomeHeroBanner" Height="96" Background="Transparent">
@@ -109,9 +109,10 @@
       <!-- 2. 命令条：搜索 + 筛选胶囊 + 视图切换 + 密度切换 -->
       <Border x:Name="HomeCommandBar" Grid.Row="2" Background="Transparent">
         <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" MinHeight="44">
-          <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Height="36">
+          <!-- 搜索框：紫色描边 + 外圈浅紫光环，让它成为命令条的视觉锚点。 -->
+          <Border x:Name="HomeSearchField" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="10" Height="36" BoxShadow="0 0 0 3 #1A6C5CE7">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Margin="12,0,6,0">
-              <icons:UiIcon Kind="ActionSearch" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+              <icons:UiIcon Kind="ActionSearch" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
               <TextBox x:Name="HomeSearchBox" Grid.Column="1" Text="{Binding HomeSearchText, Mode=TwoWay}" PlaceholderText="搜索或输入命令" Background="Transparent" BorderThickness="0" MinHeight="0" Padding="0" FontSize="13" VerticalAlignment="Center" AutomationProperties.Name="搜索实例"/>
               <Button x:Name="HomeSearchClear" Grid.Column="2" Classes="icon" Width="24" Height="24" MinHeight="24" Padding="4" IsVisible="{Binding HomeSearchText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Command="{Binding ClearHomeSearchCommand}" ToolTip.Tip="清除搜索" AutomationProperties.Name="清除搜索"><icons:UiIcon Kind="ActionClose" Width="14" Height="14"/></Button>
               <Button x:Name="HomeCommandHint" Grid.Column="3" Classes="quiet" Height="26" MinHeight="26" Padding="6,0" Click="OnCommandHintClick" ToolTip.Tip="打开命令面板（Ctrl K）" AutomationProperties.Name="打开命令面板"><TextBlock Text="Ctrl K" FontSize="11" FontWeight="SemiBold"/></Button>
@@ -409,28 +410,6 @@
             <Button x:Name="HomeOpenGameDirectory" Grid.Row="1" Grid.Column="1" Classes="shortcut" Command="{Binding OpenGameDirectoryCommand}" IsEnabled="{Binding HasInstances}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionFolderOpen" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="打开游戏目录" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="HomeDiagnostics" Grid.Row="1" Grid.Column="2" Classes="shortcut" Command="{Binding OpenSelectedDiagnosticsOrLogsCommand}"><StackPanel Spacing="10"><icons:UiIcon Kind="ActionLogs" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/><TextBlock Text="查看日志" FontSize="12" HorizontalAlignment="Center"/></StackPanel></Button>
           </Grid>
-        </Grid>
-      </Border>
-
-      <!-- 7. 动效规格：变量名 + 数值，便于移植 -->
-      <Border x:Name="HomeMotionSpecCard" Grid.Row="7" Classes="card home-card">
-        <Grid RowDefinitions="Auto,*" RowSpacing="12">
-          <StackPanel Spacing="2">
-            <icons:IconLabel Classes="section-icon" Icon="NetworkClock" Text="动效规格" IconSize="20" FontSize="16" FontWeight="SemiBold"/>
-            <TextBlock Text="全部为 Transform / Opacity / Clip，时长缓动统一走 MotionTokens 与 MotionEasing。" Classes="label"/>
-          </StackPanel>
-          <ItemsControl x:Name="HomeMotionSpecList" Grid.Row="1" ItemsSource="{Binding HomeMotionSpec}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:HomeMotionSpecItem">
-              <Border Classes="motion-spec" Width="300" Margin="0,0,10,10">
-                <StackPanel Spacing="3">
-                  <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"/>
-                  <TextBlock Text="{Binding Tokens}" Classes="label" TextWrapping="Wrap"/>
-                  <TextBlock Text="{Binding Transform}" Classes="label" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Border>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
         </Grid>
       </Border>
     </Grid>

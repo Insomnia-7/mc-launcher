@@ -36,7 +36,7 @@
 |---|---|
 | `build` Desktop.Checks / Core.Checks | 0 错误（13 / 0 警告，均为既有） |
 | Desktop.Checks 默认 | 350 checks passed |
-| `--home` | 115 home checks passed |
+| `--home` | 116 home checks passed |
 | `--startup-native` | 47 native startup checks passed |
 | `--palette` | 43 command palette checks passed |
 | Core.Checks | 全部 1100 项检查通过 |
@@ -89,7 +89,9 @@
 | 设置：交错入场 / 启动后最小化 / 下载并发 / 恢复默认 | 全部落地并写盘（`appearance.json` 的 `stagger` / `minimizeAfterLaunch`、`download-queue.json` 的 `maxConcurrency`）；启动后最小化仅 Windows | ✅ |
 | 骨架 shimmer | 仅资源搜索有静态骨架 | ⏳（先测切页耗时） |
 | 深色主题 | Desktop 已锁浅色 | ⛔ |
-| 侧栏分组标题（启动 / 联机 / 内容 / 系统） | `TextBlock.nav-group`，收起态隐藏 | ✅ |
+| 侧栏分组标题（启动 / 内容 / 联机 / 系统） | `TextBlock.nav-group`，收起态隐藏；分组顺序按用户要求把「内容」放到「联机」之前 | ✅ |
+| 搜索框紫色描边 | `HomeSearchField`：`AccentBrush` 1.5px 描边 + 3px 浅紫光环（`BoxShadow 0 0 0 3 #1A6C5CE7`），搜索图标也用强调色 | ✅ |
+| 动效规格卡 | 按用户要求从首页移除（`HomeMotionSpecCard` 不再存在；VM 里的 token 速查保留） | ✅ 已删除 |
 | 面包屑行（游戏库 › 全部实例） | `HomeBreadcrumbs`，静态文本，当前项正文色 | ✅ |
 | 底部状态栏（实例数 / 已选 / 排序 / 键位提示 + 下载进度） | `StatusBar` 常驻：左侧 `N 个实例 · 已选 X · 排序 名称↑ · Ctrl K 命令`，中间六个键位 chip，右侧任务数 + 聚合百分比 + 查看，底部 3px 进度条 | ✅ |
 | 整窗全局壁纸 | 默认不再铺内置背景图，外壳是平面浅色（`Shell` 用 `BgBrush`，标题栏与侧栏用不透明 `PanelBrush`）；自定义壁纸仍可用，开启时加 `wallpaper-on` 类让标题栏/侧栏透出背景 | ✅ |

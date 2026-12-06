@@ -57,12 +57,11 @@ internal static class HomeUiChecks
         check("主页导航连接命令并成为唯一选中入口",Find<Button>("HomeNav").Command==model.ShowHomeCommand && Find<Button>("HomeNav").Classes.Contains("active") && !Find<Button>("LibraryNav").Classes.Contains("active"));
         check("首页不主动扫描联机或发起联网请求",requests()==0 && multiplayer.Scans==0 && multiplayer.Queries==0);
 
-        // ── 区块存在性：演示稿首页的七段结构 ─────────────────────────────────
-        var blockNames=new[]{"HomeHeroBanner","HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard","HomeMotionSpecCard"};
+        // ── 区块存在性：演示稿首页的六段结构（动效规格卡已按要求移除） ─────────
+        var blockNames=new[]{"HomeHeroBanner","HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
         var blockTops=blockNames.Select(n=>Find<Border>(n).TranslatePoint(default,Find<Grid>("HomeLayout"))!.Value.Y).ToArray();
-        check("首页按演示稿顺序排出七个区块",blockTops.Zip(blockTops.Skip(1),(a,b)=>b>a).All(x=>x));
-        check("动效规格卡列出十二条时长缓动与变换",Find<ItemsControl>("HomeMotionSpecList").ItemCount==12 &&
-            Find<ItemsControl>("HomeMotionSpecList").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text.Contains("MotionTokens.RowHighlight")));
+        check("首页按演示稿顺序排出六个区块",blockTops.Zip(blockTops.Skip(1),(a,b)=>b>a).All(x=>x));
+        check("首页不再包含动效规格卡",!home.GetVisualDescendants().OfType<Border>().Any(b=>b.Name=="HomeMotionSpecCard"));
 
         // ── 紧凑横幅：96px、透明、无 Image ──────────────────────────────────
         var hero=Find<Border>("HomeHeroBanner");
@@ -84,6 +83,10 @@ internal static class HomeUiChecks
 
         // ── 命令条 ──────────────────────────────────────────────────────────
         check("命令条提供搜索框与 Ctrl K 提示",Find<TextBox>("HomeSearchBox").PlaceholderText=="搜索或输入命令" && Find<Button>("HomeCommandHint").Content is TextBlock { Text: "Ctrl K" });
+        check("搜索框由紫色描边包围",Find<Border>("HomeSearchField") is { BorderThickness.Top: 1.5 } field &&
+            field.BorderBrush is ISolidColorBrush { Color: var searchBorder } &&
+            searchBorder==((ISolidColorBrush)Avalonia.Application.Current!.FindResource("AccentBrush")!).Color &&
+            field.BoxShadow.Count==1);
         check("筛选胶囊为全部/原版/Fabric/Forge/NeoForge/Quilt",Find<ItemsControl>("HomeFilterChips").GetVisualDescendants().OfType<Button>().Select(b=>b.Content as string)
             .SequenceEqual(new[]{"全部","原版","Fabric","Forge","NeoForge","Quilt"}));
         check("视图切换改成图标按钮而密度切换保留文字",
@@ -338,7 +341,7 @@ internal static class HomeUiChecks
                 .All(p=>Find<Button>(p.Item1).GetVisualDescendants().OfType<UiIcon>().Single().Kind==p.Item2));
 
         // ── 布局与截图 ──────────────────────────────────────────────────────
-        var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
+        var navNames=new[]{"HomeNav","LibraryNav","DiscoverNav","TaskCenterEntry","MultiplayerNav","NetworkNav","SettingsEntry"};
         window.Width=1280;window.Height=800;model.IsSidebarCollapsed=false;pump(200);
         var navY=navNames.Select(n=>Find<Button>(n).TranslatePoint(default,window)!.Value.Y).ToArray();
         var navGaps=navY.Zip(navY.Skip(1),(a,b)=>b-a).ToArray();
@@ -418,7 +421,7 @@ internal static class HomeUiChecks
         var saved=model.Instances.ToArray();model.Instances.Clear();model.SelectedInstance=null;pump(160);
         check("空库显示真实引导和新建主操作",Find<StackPanel>("HomeEmptyLibrary").IsVisible && Find<Button>("HomeCreateFirstButton").IsVisible && !Find<Button>("HomeLaunchButton").IsEffectivelyVisible);
         check("空库禁用资源目录操作而保留新建和导入",!Find<Button>("HomeManageResources").IsEffectivelyEnabled && !Find<Button>("HomeOpenGameDirectory").IsEffectivelyEnabled && Find<Button>("HomeNewInstance").IsEffectivelyEnabled && Find<Button>("HomeImportModpack").IsEffectivelyEnabled);
-        check("空库仍然显示七个区块",blockNames.All(n=>Find<Border>(n).IsEffectivelyVisible));
+        check("空库仍然显示六个区块",blockNames.All(n=>Find<Border>(n).IsEffectivelyVisible));
         capture("reference-home-empty",true);ClickVisible(Find<Button>("HomeManageMods"));check("空库管理模组进入下载进度模组分类",model.IsDiscoverPage && model.Download.SelectedCategory?.Category==Launcher.Domain.Content.DownloadCategory.Mod);
         foreach(var instance in saved)model.Instances.Add(instance);model.SelectedInstance=saved[0];model.ShowHomeCommand.Execute(null);pump(200);
         check("恢复实例后首页表格和总数一起更新",model.HomeEntries.Count==12 && Find<ItemsControl>("HomeInstancesList").ItemCount==12 && model.AllInstancesLinkText=="全部实例 (12) ›");

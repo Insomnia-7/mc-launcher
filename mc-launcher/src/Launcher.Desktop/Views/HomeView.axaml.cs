@@ -50,7 +50,7 @@ public sealed partial class HomeView : UserControl
             var stages = new List<Control>
             {
                 HomeHeroBanner, HomeBreadcrumbs, HomeCommandBar, HomeCurrentInstanceCard, HomeNetworkStatusCard,
-                HomeInstancesCard, HomeShortcutsCard, HomeMotionSpecCard
+                HomeInstancesCard, HomeShortcutsCard
             };
             await Motion.PlayStaggerSequenceAsync(stages, _entrance.Token);
         };

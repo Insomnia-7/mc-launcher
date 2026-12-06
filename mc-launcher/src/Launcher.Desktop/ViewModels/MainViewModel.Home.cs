@@ -282,6 +282,7 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _isHomeDetailOpen;
 
     // ── 动效规格（页面底部卡片，数值直接读 MotionTokens） ───────────────────
+    // 卡片已按用户要求移除；这里只保留 token 速查，供文档与排查使用。
     public IReadOnlyList<HomeMotionSpecItem> HomeMotionSpec { get; } =
     [
         new("阶梯入场", $"MotionTokens.ContentEntrance {Ms(MotionTokens.ContentEntrance)}ms · StaggerStep {Ms(MotionTokens.StaggerStep)}ms · MotionEasing.Entrance", "translateY(8px → 0) + opacity"),

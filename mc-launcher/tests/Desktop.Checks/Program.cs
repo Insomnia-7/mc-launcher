@@ -217,7 +217,7 @@ internal static class Program
             Check("底栏不再显示旧状态行", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText));
             // 侧栏分组标题：启动 / 联机 / 内容 / 系统
             var navGroups = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("nav-group")).ToArray();
-            Check("侧栏提供四个分组标题", navGroups.Select(t => t.Text).SequenceEqual(new[] { "启动", "联机", "内容", "系统" }) && navGroups.All(t => t.IsEffectivelyVisible));
+            Check("侧栏提供四个分组标题", navGroups.Select(t => t.Text).SequenceEqual(new[] { "启动", "内容", "联机", "系统" }) && navGroups.All(t => t.IsEffectivelyVisible));
             Check("新版界面不依赖 WPF 程序集", !typeof(MainWindow).Assembly.GetReferencedAssemblies().Any(a=>a.Name is "PresentationCore" or "PresentationFramework" or "WindowsBase"));
             Check("缺少安全存储时不降级明文令牌", !PlatformUi.CanStoreSecrets(null));
             Check("首页启动按钮连接共用业务命令", Find<Button>("LaunchButton").Command == model.LaunchCommand);
