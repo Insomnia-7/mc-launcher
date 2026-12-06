@@ -86,7 +86,6 @@
           <StackPanel x:Name="SidebarBrandCollapsed" IsVisible="False" HorizontalAlignment="Center"><ToggleButton x:Name="SidebarToggleCollapsed" Classes="sidebar-toggle" IsChecked="{Binding IsSidebarCollapsed, Mode=TwoWay}" ToolTip.Tip="展开导航" AutomationProperties.Name="展开导航"><icons:UiIcon Kind="ActionMenu" Width="16" Height="16"/></ToggleButton></StackPanel>
         </Grid>
         <Grid Grid.Row="0">
-          <Border x:Name="NavSelection" CornerRadius="8" Background="{DynamicResource NavSelectedBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="False"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform></Border>
           <DockPanel x:Name="NavList" LastChildFill="False">
             <StackPanel DockPanel.Dock="Bottom" Spacing="4">
               <Button x:Name="LauncherUpdateNotice" Content="有新版本" Classes="link" Command="{Binding OpenLauncherUpdatesCommand}" IsVisible="{Binding HasUpdate}" FontSize="12"/>
@@ -111,6 +110,8 @@
               <Button x:Name="ShowcaseNav" Classes="nav shell-nav" IsVisible="{Binding IsDevShowcaseEnabled}" Command="{Binding OpenShowcaseCommand}" Content="开发预览"/>
             </StackPanel>
           </DockPanel>
+          <!-- 选中 pill 声明在 NavList 之后：后声明者绘制在上层，导航项的 hover 灰底不会再盖住它。 -->
+          <Border x:Name="NavSelection" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="False"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform></Border>
           <Border x:Name="NavIndicator" Width="3" Height="16" CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource AccentBrush}" IsHitTestVisible="False" IsVisible="False"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform></Border>
         </Grid>
         <StackPanel x:Name="SidebarBottomText" Grid.Row="2" Margin="12,0" Spacing="4"><TextBlock Text="{Binding InstanceCountText}" Classes="label"/></StackPanel>
