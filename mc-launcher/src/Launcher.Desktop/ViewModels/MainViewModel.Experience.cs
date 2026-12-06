@@ -19,6 +19,13 @@ using Launcher.Domain.Loaders;
 
 namespace Launcher.App.ViewModels;
 
+/// <summary>下载中心的状态筛选胶囊：Key 走命令参数，IsActive 只由 ViewModel 决定。</summary>
+public sealed partial class TaskFilterChip(string key,string label):ObservableObject
+{
+    public string Key {get;}=key;
+    public string Label {get;}=label;
+    [ObservableProperty] private bool _isActive;
+}
 public sealed partial class DurableTaskRow(DurableTaskRecord record):ObservableObject
 {
     public bool CanReorder=>Record.State==DurableTaskState.Ready;
@@ -33,8 +40,22 @@ public sealed partial class DurableTaskRow(DurableTaskRecord record):ObservableO
     public bool CanResume=>Record.CanResume;
     public bool CanPause=>Record.CanPause;
     public bool CanCancel=>Record.CanCancel;
+    /// <summary>卡片徽标用的短状态：排队 / 进行中 / 已暂停 / 已完成 / 失败 / 已取消。</summary>
+    public string StatusBadge=>Record.NeedsRecovery?"恢复文件已保留":Record.State switch{DurableTaskState.Ready=>"排队中",DurableTaskState.Running=>"进行中",DurableTaskState.Paused=>"已暂停",DurableTaskState.Completed=>"已完成",DurableTaskState.Failed=>"失败",_=>"已取消"};
+    /// <summary>徽标配色：run / queue / pause / done / fail / cancel。</summary>
+    public string StatusKey=>Record.State switch{DurableTaskState.Ready=>"queue",DurableTaskState.Running=>"run",DurableTaskState.Paused=>"pause",DurableTaskState.Completed=>"done",DurableTaskState.Failed=>"fail",_=>"cancel"};
+    public string PercentText=>$"{Math.Clamp(Percent,0,100):0}%";
+    /// <summary>状态点：ok / warn / bad / none（已取消不画点）。</summary>
+    public string StatusDotState=>Record.State switch{DurableTaskState.Running or DurableTaskState.Completed=>"ok",DurableTaskState.Ready or DurableTaskState.Paused=>"warn",DurableTaskState.Failed=>"bad",_=>"none"};
+    public bool IsStateRun=>Record.State==DurableTaskState.Running;
+    public bool IsStateDone=>Record.State==DurableTaskState.Completed;
+    public bool IsStateFail=>Record.State==DurableTaskState.Failed;
+    public bool ShowsProgress=>Record.State is DurableTaskState.Ready or DurableTaskState.Running or DurableTaskState.Paused or DurableTaskState.Failed;
+    /// <summary>速度与剩余时间：持久任务链路只上报百分比（TaskProgress 只有 Percent + Detail），没有字节级进度，所以不显示数字。</summary>
+    public string SpeedText=>"—";
+    public string EtaText=>"—";
     partial void OnRecordChanged(DurableTaskRecord value)
-    {foreach(var property in new[]{nameof(Title),nameof(StateText),nameof(Detail),nameof(Percent),nameof(CanResume),nameof(CanPause),nameof(CanCancel),nameof(CanReorder),nameof(IsHistory),nameof(ContextText)})OnPropertyChanged(property);}
+    {foreach(var property in new[]{nameof(Title),nameof(StateText),nameof(Detail),nameof(Percent),nameof(CanResume),nameof(CanPause),nameof(CanCancel),nameof(CanReorder),nameof(IsHistory),nameof(ContextText),nameof(StatusBadge),nameof(StatusKey),nameof(PercentText),nameof(StatusDotState),nameof(IsStateRun),nameof(IsStateDone),nameof(IsStateFail),nameof(ShowsProgress)})OnPropertyChanged(property);}
 }
 public sealed partial class MainViewModel
 {
@@ -75,8 +96,40 @@ public sealed partial class MainViewModel
     public int SidebarTaskCount => DurableTasks.Count(task => !task.IsHistory);
     public bool HasSidebarTasks => SidebarTaskCount > 0;
     [ObservableProperty] private bool _showsTaskHistory;
+    /// <summary>状态筛选：all / run / pause / done / fail。叠在「进行中 / 历史记录」两档之上，默认 all 时行为与旧版完全一致。</summary>
+    [ObservableProperty] private string _taskFilter="all";
+    public ObservableCollection<TaskFilterChip> TaskFilterChips {get;}=new(new[]{new TaskFilterChip("all","全部"),new TaskFilterChip("run","进行中"),new TaskFilterChip("pause","已暂停"),new TaskFilterChip("done","已完成"),new TaskFilterChip("fail","失败")});
     public string TaskListHint => ShowsTaskHistory ? "历史记录仅保留结果；移除记录不删除游戏、备份或共享资源。" : "进行中包含等待、暂停和失败任务。完成或取消后进入历史记录。";
-    partial void OnShowsTaskHistoryChanged(bool value) { OnPropertyChanged(nameof(TaskListHint)); RefreshTaskRows(); }
+    public string TaskEmptyTitle => TaskFilter=="all" ? "此列表暂无任务" : "当前筛选下没有任务";
+    public string TaskEmptyCaption => TaskFilter=="all" ? "去发现资源，为你的世界添加新内容。" : "换一个筛选条件，或等任务状态变化后再看。";
+    // ── 顶部聚合条：任务链路只上报百分比，所以只给「运行中数量 + 平均百分比」，速度与剩余时间留空不编数字 ──
+    public double TaskAggregatePercent => DurableTasks.Count==0?0:DurableTasks.Average(task=>task.Percent);
+    public string TaskAggregatePercentText => $"{Math.Clamp(TaskAggregatePercent,0,100):0}%";
+    public int TaskRunningCount => DurableTasks.Count(task=>task.Record.State==DurableTaskState.Running);
+    public int TaskUnfinishedCount => DurableTasks.Count(task=>!task.IsHistory);
+    public string TaskAggregateRunText => $"运行 {TaskRunningCount} · 未完成 {TaskUnfinishedCount}";
+    public string TaskAggregateSpeedText => "—";
+    public string TaskAggregateEtaText => "—";
+    public string TaskAggregateNote => "速度与剩余时间暂不可用：持久任务只上报百分比，没有字节级进度。";
+    private static bool MatchesTaskFilter(DurableTaskRow row,string filter)=>filter switch
+    {
+        "run"=>row.Record.State is DurableTaskState.Running or DurableTaskState.Ready,
+        "pause"=>row.Record.State==DurableTaskState.Paused,
+        "done"=>row.Record.State==DurableTaskState.Completed,
+        "fail"=>row.Record.State==DurableTaskState.Failed,
+        _=>true
+    };
+    private void SyncTaskFilterChips(){foreach(var chip in TaskFilterChips)chip.IsActive=chip.Key==TaskFilter;}
+    partial void OnTaskFilterChanged(string value){SyncTaskFilterChips();OnPropertyChanged(nameof(TaskEmptyTitle));OnPropertyChanged(nameof(TaskEmptyCaption));RefreshTaskRows();}
+    [RelayCommand] private void SetTaskFilter(string? key)
+    {
+        if(key is not ("all" or "run" or "pause" or "done" or "fail"))return;
+        // 已完成只存在于历史记录；其余状态都在「进行中」档，切胶囊时顺手把档位带过去，避免出现空列表。
+        var history=key=="done";
+        if(key!="all"&&ShowsTaskHistory!=history){_showsTaskHistory=history;OnPropertyChanged(nameof(ShowsTaskHistory));OnPropertyChanged(nameof(TaskListHint));}
+        TaskFilter=key;
+    }
+    partial void OnShowsTaskHistoryChanged(bool value) { _taskFilter="all";SyncTaskFilterChips();OnPropertyChanged(nameof(TaskFilter));OnPropertyChanged(nameof(TaskEmptyTitle));OnPropertyChanged(nameof(TaskEmptyCaption));OnPropertyChanged(nameof(TaskListHint));RefreshTaskRows(); }
     [RelayCommand] private void ShowActiveTasks() => ShowsTaskHistory = false;
     [RelayCommand] private void ShowTaskHistory() => ShowsTaskHistory = true;
     [RelayCommand] private void RemoveTaskHistory(DurableTaskRow? row)
@@ -114,8 +167,9 @@ public sealed partial class MainViewModel
         foreach(var task in _tasks.List().Where(t=>t.State==DurableTaskState.Completed&&t.Request.Kind=="version"&&t.Request.GameRoot==GameRoot))
             if(task.Request.Arguments.TryGetValue("loader",out var loader)&&loader=="Vanilla"&&task.Request.Arguments.TryGetValue("game",out var version)&&File.Exists(Path.Combine(GameRoot,"versions",version,version+".json"))&&InstanceMetadata.TryRead(GameRoot,version) is null)
                 Launcher.Application.Instances.InstanceRegistry.RegisterStandaloneVersion(GameRoot,version);
-        _tasks.AutoContinue = ExperienceFiles.Read<QueuePreferences>(Path.Combine(AppPaths.DataDirectory,"download-queue.json"))?.AutoContinue ?? true;
-        AutoContinueDownloads = _tasks.AutoContinue;
+        var queuePreferences = ExperienceFiles.Read<QueuePreferences>(QueuePreferencesPath(AppPaths.DataDirectory));
+        _tasks.AutoContinue = queuePreferences?.AutoContinue ?? true;
+        LoadQueuePreferences(queuePreferences);
         InitializePackWorkbench();
         InitializeSettingsSync();
         foreach(var task in _tasks.List())_noticeTaskStates[task.Id]=task.State;
@@ -227,7 +281,7 @@ public sealed partial class MainViewModel
             if(row is null)DurableTasks.Insert(index,new(task));
             else { row.Record=task; var current=DurableTasks.IndexOf(row); if(current!=index)DurableTasks.Move(current,index); }
         }
-        var visible = DurableTasks.Where(t => t.IsHistory == ShowsTaskHistory).ToArray();
+        var visible = DurableTasks.Where(t => t.IsHistory == ShowsTaskHistory && MatchesTaskFilter(t, TaskFilter)).ToArray();
         foreach (var old in VisibleDurableTasks.Where(t => !visible.Contains(t)).ToArray()) VisibleDurableTasks.Remove(old);
         for (var i = 0; i < visible.Length; i++)
         {
@@ -238,6 +292,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasDurableTasks));
         OnPropertyChanged(nameof(SidebarTaskCount));
         OnPropertyChanged(nameof(HasSidebarTasks));
+        foreach(var property in new[]{nameof(TaskAggregatePercent),nameof(TaskAggregatePercentText),nameof(TaskRunningCount),nameof(TaskUnfinishedCount),nameof(TaskAggregateRunText)})OnPropertyChanged(property);
         RefreshPackTaskState();
     }
     private void ReloadExperienceLists()

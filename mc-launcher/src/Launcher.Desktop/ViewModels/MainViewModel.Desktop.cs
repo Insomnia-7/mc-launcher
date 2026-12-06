@@ -31,6 +31,16 @@ public sealed partial class MainViewModel
 
     private void InitializeDesktopShell()
     {
+        // 下载源有两个入口（网络页下拉走 DownloadSourceIndex，下载中心/设置页按钮走 Download.UseDownloadSourceCommand）。
+        // 两者写同一个 settings.json，这里只把下拉的下标跟着按钮走，不重复写盘。
+        Download.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(DownloadViewModel.DownloadSource)) return;
+            var index = Download.DownloadSource == DownloadSource.Bmclapi ? 1 : 0;
+            if (_downloadSourceIndex == index) return;
+            _downloadSourceIndex = index;
+            OnPropertyChanged(nameof(DownloadSourceIndex));
+        };
         InitializeMemoryControl();
         InitializeNotices();
         InitializeWorkspace();

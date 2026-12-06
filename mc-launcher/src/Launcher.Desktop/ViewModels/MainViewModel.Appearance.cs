@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -94,6 +95,12 @@ public sealed partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(SidebarWidth))]
     private bool _isSidebarCollapsed;
 
+    /// <summary>交错入场：关掉后页面模块同时入场。写入 appearance.json。</summary>
+    [ObservableProperty] private bool _staggerEntrance = true;
+
+    /// <summary>启动后最小化：实例进入运行中后把启动器窗口最小化（仅 Windows 生效）。</summary>
+    [ObservableProperty] private bool _minimizeAfterLaunch;
+
     public bool IsSidebarExpanded
     {
         get => !IsSidebarCollapsed;
@@ -120,6 +127,12 @@ public sealed partial class MainViewModel
         IsSidebarCollapsed = _appearanceSettings.SidebarCollapsed;
         SelectedMotion = MotionChoices.FirstOrDefault(m => m.Id == _appearanceSettings.MotionMode) ?? MotionChoices[0];
         MotionPreferences.Mode = _appearanceSettings.MotionMode;
+        StaggerEntrance = _appearanceSettings.Stagger;
+        MinimizeAfterLaunch = _appearanceSettings.MinimizeAfterLaunch;
+        MotionPreferences.Stagger = _appearanceSettings.Stagger;
+        // 启动链路的两处真实信号之一：进程已起（GameStarted）。最小化只挂在这一处，不动共享的启动逻辑。
+        var started = GameStarted;
+        GameStarted = id => { started?.Invoke(id); TryMinimizeAfterLaunch(); };
 
         CurrentThemeMode = ThemeMode.Light;
         ApplyCurrentThemeMode(animate: false);
@@ -277,6 +290,74 @@ public sealed partial class MainViewModel
         if (_readingAppearance) return;
         _appearanceSettings = _appearanceSettings with { SidebarCollapsed = value };
         SaveAppearance();
+    }
+
+    partial void OnStaggerEntranceChanged(bool value)
+    {
+        MotionPreferences.Stagger = value;
+        if (_readingAppearance) return;
+        _appearanceSettings = _appearanceSettings with { Stagger = value };
+        SaveAppearance();
+    }
+
+    partial void OnMinimizeAfterLaunchChanged(bool value)
+    {
+        if (_readingAppearance) return;
+        _appearanceSettings = _appearanceSettings with { MinimizeAfterLaunch = value };
+        SaveAppearance();
+    }
+
+    /// <summary>启动后最小化：只在 Windows 上生效，其它平台保持忽略（不改变窗口状态）。</summary>
+    private void TryMinimizeAfterLaunch()
+    {
+        if (!_appearanceSettings.MinimizeAfterLaunch || !OperatingSystem.IsWindows()) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (PlatformUi.Window is { } window && window.WindowState != WindowState.Minimized)
+                window.WindowState = WindowState.Minimized;
+        });
+    }
+
+    /// <summary>恢复默认外观：写回 <see cref="AppearanceSettings"/> 默认值并立即应用，先弹窗确认。</summary>
+    [RelayCommand]
+    private void ResetAppearance()
+    {
+        if (IsWallpaperBusy) return;
+        AskConfirm(
+            "恢复默认外观",
+            "把外观与动效设置写回默认值，并立即生效。",
+            "壁纸、动画模式、侧栏折叠、交错入场与启动后最小化都会回到默认；主题保持浅色。",
+            "恢复默认",
+            ApplyAppearanceDefaults,
+            danger: true);
+    }
+
+    private void ApplyAppearanceDefaults()
+    {
+        var previousWallpaper = _appearanceSettings.WallpaperFile;
+        // 主题仍锁在浅色：默认记录里的 ThemeId/ThemeMode 是历史值，直接套用会切回深色。
+        var defaults = new AppearanceSettings() with { ThemeId = DesktopThemes.LightId, ThemeMode = "light", CustomTheme = null };
+        _readingAppearance = true;
+        try
+        {
+            _appearanceSettings = defaults;
+            WallpaperOpacity = defaults.WallpaperOpacity;
+            IsSidebarCollapsed = defaults.SidebarCollapsed;
+            SelectedMotion = MotionChoices.FirstOrDefault(m => m.Id == defaults.MotionMode) ?? MotionChoices[0];
+            StaggerEntrance = defaults.Stagger;
+            MinimizeAfterLaunch = defaults.MinimizeAfterLaunch;
+            CurrentThemeMode = ThemeMode.Light;
+            ApplyCurrentThemeMode(animate: false);
+            MotionPreferences.Mode = defaults.MotionMode;
+            MotionPreferences.Stagger = defaults.Stagger;
+            ++_wallpaperRevision;
+            var oldImage = WallpaperImage;
+            WallpaperImage = null;
+            oldImage?.Dispose();
+            _appearance.DeleteWallpaper(previousWallpaper);
+        }
+        finally { _readingAppearance = false; }
+        if (TrySaveAppearance()) AppearanceHint = "已恢复默认外观设置，下次打开会自动恢复。";
     }
 
     [RelayCommand] private void OpenAppearance() { ShowsStorage=false; ShowsLauncherUpdates=false; ShowsSettingsSync=false; IsAppearanceOpen = true; }

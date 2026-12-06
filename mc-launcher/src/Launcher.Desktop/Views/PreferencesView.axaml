@@ -1,4 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:icons="using:Launcher.Desktop.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.PreferencesView" xmlns:vm="using:Launcher.App.ViewModels" xmlns:conv="using:Avalonia.Data.Converters" xmlns:versions="using:Launcher.Domain.Versions" xmlns:net="using:Launcher.Application.Multiplayer" xmlns:accounts="using:Launcher.Application.Accounts" xmlns:experience="using:Launcher.Application.Experience" xmlns:instances="using:Launcher.Application.Instances">
+  <UserControl.Styles>
+    <!-- 等宽数字：并发数与计数不抖动。 -->
+    <Style Selector="TextBlock.num"><Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Courier New, monospace"/><Setter Property="FontSize" Value="13"/></Style>
+  </UserControl.Styles>
   <Border x:Name="PreferencesSurface" Classes="" Padding="0">
     <Grid RowDefinitions="Auto,*" RowSpacing="24">
       <Grid ColumnDefinitions="*,Auto">
@@ -38,6 +42,33 @@
                 <TextBlock Text="动画" Classes="muted" />
                 <ComboBox x:Name="MotionChoice" ItemsSource="{Binding MotionChoices}" SelectedItem="{Binding SelectedMotion}" />
               </StackPanel>
+              <StackPanel Spacing="7">
+                <CheckBox x:Name="StaggerEntranceToggle" IsChecked="{Binding StaggerEntrance}" Content="交错入场" />
+                <TextBlock Text="关闭后页面模块同时入场，不再逐项错峰。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Spacing="7">
+                <CheckBox x:Name="MinimizeAfterLaunchToggle" IsChecked="{Binding MinimizeAfterLaunch}" Content="启动后最小化" />
+                <TextBlock Text="实例进入运行中后把启动器窗口最小化；只在 Windows 上生效，其它平台忽略。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Spacing="7">
+                <TextBlock Text="下载并发数（单任务内并发）" Classes="muted" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <Slider x:Name="DownloadConcurrencySlider" Minimum="1" Maximum="32" Value="{Binding DownloadConcurrency}" AutomationProperties.Name="单任务内并发" />
+                  <TextBlock Grid.Column="1" Text="{Binding DownloadConcurrency}" Classes="num" MinWidth="28" TextAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock Text="同一个任务内部同时下载的文件数；任务之间仍按队列逐个执行，改动后下一批下载生效。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Spacing="7">
+                <TextBlock Text="镜像源" Classes="muted" />
+                <WrapPanel>
+                  <Button Classes="nav" Classes.active="{Binding Download.IsOfficialSource}" Command="{Binding Download.UseDownloadSourceCommand}" CommandParameter="official" Content="官方" Margin="0,0,6,6" AutomationProperties.Name="官方源" />
+                  <Button Classes="nav" Classes.active="{Binding Download.IsBmclapiSource}" Command="{Binding Download.UseDownloadSourceCommand}" CommandParameter="bmclapi" Content="BMCLAPI 镜像" Margin="0,0,6,6" AutomationProperties.Name="BMCLAPI 镜像源" />
+                </WrapPanel>
+                <TextBlock Text="游戏本体与依赖的下载来源；与网络页、下载中心是同一个设置。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button x:Name="ResetAppearanceButton" Classes="quiet" Command="{Binding ResetAppearanceCommand}" HorizontalAlignment="Left" AutomationProperties.Name="恢复默认外观">
+                <icons:IconLabel Icon="ActionRefresh" Text="恢复默认外观" Foreground="{Binding $parent[Button].Foreground}" />
+              </Button>
               <TextBlock Text="{Binding AppearanceHint}" Classes="muted" TextWrapping="Wrap" />
               <Button Command="{Binding CloseAppearanceCommand}" HorizontalAlignment="Right" Classes="primary" AutomationProperties.Name="完成">
                 <icons:IconLabel Icon="ActionCheck" Text="完成" Foreground="{Binding $parent[Button].Foreground}" />
