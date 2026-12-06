@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         var names=new[]{"HomeNav","LibraryNav","RustNav","DiscoverNav","TaskCenterEntry","MultiplayerNav","NetworkNav","SettingsEntry"};
         if(!_model.IsHorizonAvailable)names=names.Where(name=>name!="RustNav").ToArray();
         for(var i=0;i<names.Length;i++)_startupParts.Add(new(this.FindControl<Button>(names[i])!,2*step+i*step,-72));
-        var cards=new[]{"HomeHeroBanner","HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
+        var cards=new[]{"HomeCommandBar","HomeCurrentInstanceCard","HomeNetworkStatusCard","HomeInstancesCard","HomeShortcutsCard"};
         for(var i=0;i<cards.Length;i++)_startupParts.Add(new(_home.FindControl<Border>(cards[i])!,2*step+i*step,90));
         foreach(var part in _startupParts)
         {

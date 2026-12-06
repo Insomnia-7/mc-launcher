@@ -77,10 +77,8 @@ internal static class StartupChecks
                 Check("已有 Horizon 数据时暂停迁移并保留原清单", model.DataMoveHint.Contains("Horizon") &&
                     !model.DataRestartRequired && File.ReadAllText(oldRegistry) == oldRegistryBytes);
                 var background = main.FindControl<Image>("WindowBackground")!;
-                var hero = main.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "HomeHeroBanner");
                 Check("默认不显示整窗背景图", !background.IsVisible && !background.IsHitTestVisible);
-                Check("首页横幅透明且不包含独立图片", hero.Background is ISolidColorBrush { Color.A: 0 } &&
-                    !hero.GetVisualDescendants().OfType<Image>().Any());
+                Check("首页不再包含横幅", !main.GetVisualDescendants().OfType<Border>().Any(control => control.Name == "HomeHeroBanner"));
                 Check("标题栏与侧栏使用不透明面板底色",
                     main.FindControl<Border>("WindowHeader")?.Background is ISolidColorBrush { Color.A: 255 } &&
                     main.FindControl<Border>("SidebarPanel")?.Background is ISolidColorBrush { Color.A: 255 });

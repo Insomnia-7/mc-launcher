@@ -212,7 +212,7 @@ internal static class Program
             var statusBar = window.GetVisualDescendants().OfType<Border>().First(b => b.Name == "StatusBar");
             Check("底部状态栏常驻显示", statusBar.IsEffectivelyVisible);
             Check("状态栏汇总包含实例数、已选、排序与 Ctrl K", statusBar.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "StatusBarSummary").Inlines.Count == 6);
-            Check("状态栏提供六个键位提示", statusBar.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "StatusBarKeys").Children.OfType<Border>().Count() == 6);
+            Check("状态栏不再显示键位提示", !statusBar.GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("kbd")));
             Check("底栏不再显示 JAVA EDITION", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "JAVA EDITION"));
             Check("底栏不再显示旧状态行", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText));
             // 侧栏分组标题：启动 / 联机 / 内容 / 系统

@@ -36,7 +36,7 @@
 |---|---|
 | `build` Desktop.Checks / Core.Checks | 0 错误（13 / 0 警告，均为既有） |
 | Desktop.Checks 默认 | 350 checks passed |
-| `--home` | 116 home checks passed |
+| `--home` | 114 home checks passed |
 | `--startup-native` | 47 native startup checks passed |
 | `--palette` | 43 command palette checks passed |
 | Core.Checks | 全部 1100 项检查通过 |
@@ -78,7 +78,9 @@
 | 侧栏选中 pill 盖在 hover 灰底之上 | `NavSelection` 移到 `NavList` 之后，导航项选中态改透明 | ✅ |
 | 侧栏 216↔72 折叠 | 现为 216↔64，CI 断言 | ⛔ |
 | 导航分组标题（启动/联机/内容/系统） | 无 | ⏳ |
-| 96px 紧凑横幅 | `HomeHeroBanner` 高度 96，保持透明、无图片 | ✅ |
+| 96px 紧凑横幅 | 按用户要求移除（`HomeHeroBanner` 与两行标语都不再存在） | ✅ 已删除 |
+| 状态栏键位提示（↑ ↓ Enter 空格 Delete ?） | 按用户要求移除；状态栏只保留左侧汇总与右侧任务 | ✅ 已删除 |
+| 发现资源页顶部标题与副标题 | 按用户要求移除（`DiscoverView` 不再渲染「发现资源 / 下载游戏本体…」） | ✅ 已删除 |
 | 当前实例条（图标+名称+徽标+主按钮） | `HomeCurrentInstanceCard` + 52px `HomeLaunchButton` | ✅ |
 | 启动状态机（准备/启动中/运行中 + 计时） | 四态已落地（按钮内填充 + 整卡进度 + 运行计时）；**停止按钮未做**（需要改 `src/Launcher.App` 才能拿到 `IGameProcess` 句柄） | ✅ 部分 |
 | 网络卡状态点 + 延迟微折线 + 等宽数字 | `StatusDot` + `LatencySparkline`（12 样本环形缓冲）+ 等宽字体 | ✅ |

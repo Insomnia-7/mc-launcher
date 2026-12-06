@@ -151,20 +151,12 @@
       <icons:AnimatedContentHost x:Name="PageHost" Background="Transparent"/>
     </Grid>
     <Button x:Name="SidebarHamburger" Grid.Row="1" Grid.Column="1" Classes="icon" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Top" ZIndex="7" IsVisible="False" Click="OpenOverlaySidebar"><icons:UiIcon Kind="ActionMenu"/></Button>
-    <!-- 底部状态栏：常驻。左侧是实例数 / 已选 / 排序 / Ctrl K，中间是键位提示，右侧是下载任务。 -->
+    <!-- 底部状态栏：常驻。左侧是实例数 / 已选 / 排序 / Ctrl K，右侧是下载任务。 -->
     <Border x:Name="StatusBar" Grid.Row="2" Grid.Column="1" Height="42" Padding="16,0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
       <Grid RowDefinitions="*,Auto">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" VerticalAlignment="Center">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalAlignment="Center">
         <TextBlock x:Name="StatusBarSummary" FontSize="12" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding InstanceCountText}"/><Run Text=" · 已选 "/><Run Text="{Binding HomeCheckedCount}"/><Run Text=" · 排序 "/><Run Text="{Binding HomeSortLabel}"/><Run Text=" · Ctrl K 命令"/></TextBlock>
-        <StackPanel x:Name="StatusBarKeys" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Border Classes="kbd"><TextBlock Text="↑"/></Border>
-          <Border Classes="kbd"><TextBlock Text="↓"/></Border>
-          <Border Classes="kbd"><TextBlock Text="Enter"/></Border>
-          <Border Classes="kbd"><TextBlock Text="空格"/></Border>
-          <Border Classes="kbd"><TextBlock Text="Delete"/></Border>
-          <Border Classes="kbd"><TextBlock Text="?"/></Border>
-        </StackPanel>
-        <StackPanel x:Name="StatusBarTasks" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <StackPanel x:Name="StatusBarTasks" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <icons:UiIcon Kind="NavDownload" Width="15" Height="15" Foreground="{DynamicResource MutedBrush}"/>
           <TextBlock Text="无进行中的任务" FontSize="12" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding !HasSidebarTasks}"/>
           <TextBlock Text="{Binding SidebarTaskCount, StringFormat='{}{0} 项任务'}" FontSize="12" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasSidebarTasks}"/>

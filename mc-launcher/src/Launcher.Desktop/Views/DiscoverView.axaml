@@ -37,10 +37,6 @@
     </Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
-    <StackPanel Spacing="7" Margin="0" IsVisible="{Binding Download.ShowsDiscoverHeading}">
-      <TextBlock Text="{Binding Download.DiscoverHeading}" FontSize="28" FontWeight="SemiBold" />
-      <TextBlock Text="下载游戏本体，或为游戏实例添加资源。" Classes="muted" FontSize="13" />
-    </StackPanel>
     <Grid Grid.Row="1" ColumnDefinitions="148,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="24" RowSpacing="12" x:Name="DiscoverBody">
       <Grid Grid.Row="0" IsVisible="{Binding Download.ShowsBrowseControls}" Grid.RowSpan="3" RowDefinitions="*,Auto">
         <icons:SelectionHighlight x:Name="CategoryHighlight" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource SelectedBrush}" CornerRadius="12" BoxShadow="0 3 10 0 #16000000" IsHitTestVisible="False" />
