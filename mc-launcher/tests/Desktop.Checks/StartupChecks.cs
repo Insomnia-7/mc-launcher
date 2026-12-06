@@ -26,6 +26,8 @@ internal static class StartupChecks
         model.SelectedMotion=model.MotionChoices.Single(x=>x.Id=="smooth");
         using var stop=new CancellationTokenSource();var passed=0;var exit=1;
         void Check(string name,bool ok){if(!ok)throw new InvalidOperationException(name);passed++;Console.WriteLine("PASS "+name);}
+        // 环境（屏幕尺寸/DPI）决定这条断言在该机器上不适用时用：打印 [skip] + 原因，不计失败也不计通过。
+        void Skip(string name,string reason)=>Console.WriteLine($"[skip] {name} —— {reason}");
         Check("启动时读到关闭的下载接续偏好而不回写", !model.AutoContinueDownloads);
         model.AutoContinueDownloads = true;
         Check("下载接续保存失败时保留原值并提示", !model.AutoContinueDownloads && model.StatusText.Contains("无法保存下载接续设置"));
@@ -101,13 +103,36 @@ internal static class StartupChecks
                 Check("取消导出不产生诊断包且不重复提示", !Directory.EnumerateFiles(AppPaths.DataDirectory, "*.zip", SearchOption.AllDirectories).Any());
                 model.PromptForPreviousCrash();
                 Check("关闭异常提示后不会重复弹出", !model.IsConfirmOpen);
-                main.Width = 1660;
-                main.Height = 1060;
-                await Task.Delay(150);
+                // 产品公式（MainWindow.axaml.cs:108）：scale = Clamp(Min(W/1280, H/820), 0.9, 1.6)。
+                // 小屏 / 虚拟显示器（CI 是 1024x768 量级）会把窗口钳住，所以期望值必须按实际 Bounds 推导，
+                // 不能写死 1660x1060 或「一定 > 1」。这里两档都验：小窗（任何屏幕都到得了）与放大（能到就更大）。
                 var shell = main.FindControl<LayoutTransformControl>("ShellScale")!;
+                var scaleSamples = new List<string>();
+                var scaleOk = true;
+                foreach (var (sampleWidth, sampleHeight) in new[] { (900, 600), (1660, 1060) })
+                {
+                    main.Width = sampleWidth;
+                    main.Height = sampleHeight;
+                    await Task.Delay(150);
+                    var actual = main.Bounds;
+                    var expectedScale = Math.Clamp(Math.Min(actual.Width / 1280, actual.Height / 820), 0.9, 1.6);
+                    var appliedScale = shell.LayoutTransform as ScaleTransform;
+                    scaleOk &= appliedScale is not null &&
+                        Math.Abs(appliedScale.ScaleX - expectedScale) <= 1e-6 &&
+                        Math.Abs(appliedScale.ScaleY - expectedScale) <= 1e-6 &&
+                        appliedScale.ScaleX is >= 0.9 and <= 1.6 &&
+                        appliedScale.ScaleY is >= 0.9 and <= 1.6;
+                    scaleSamples.Add($"{actual.Width:F0}x{actual.Height:F0}→{appliedScale?.ScaleX:F4}(期望 {expectedScale:F4})");
+                }
+                var enlargedBounds = main.Bounds;
+                var canEnlarge = enlargedBounds.Width >= 1280 && enlargedBounds.Height >= 820;
                 Check("放大窗口时文字、图标和按钮统一放大",
-                    shell.LayoutTransform is ScaleTransform { ScaleX: > 1, ScaleY: > 1 });
-                var largeSize = new PixelSize((int)main.Bounds.Width,(int)main.Bounds.Height);
+                    scaleOk && (!canEnlarge || ((ScaleTransform)shell.LayoutTransform!).ScaleX > 1));
+                if (!canEnlarge)
+                    Skip("大屏放大（ScaleX/ScaleY > 1）",
+                        $"窗口最大只能到 {enlargedBounds.Width:F0}x{enlargedBounds.Height:F0}（< 1280x820），按公式 scale={Math.Clamp(Math.Min(enlargedBounds.Width / 1280, enlargedBounds.Height / 820), 0.9, 1.6):F3}；本机不适用");
+                Console.WriteLine("[info] 缩放采样：" + string.Join("；", scaleSamples));
+                var largeSize = new PixelSize(Math.Max(1,(int)main.Bounds.Width),Math.Max(1,(int)main.Bounds.Height));
                 using(var image=new RenderTargetBitmap(largeSize,new Vector(96,96)))
                 {
                     image.Render(main);
@@ -118,8 +143,12 @@ internal static class StartupChecks
                     main.Width = width;
                     main.Height = height;
                     await Task.Delay(160);
+                    // 小屏 / 虚拟显示器上窗口到不了请求尺寸：按实际 Bounds 出图（这里没有像素级断言，只生成截图）。
+                    var scaled = main.Bounds;
+                    if (scaled.Width + 0.5 < width || scaled.Height + 0.5 < height)
+                        Console.WriteLine($"[info] {tag} 请求 {width}x{height}，窗口被限制到 {scaled.Width:F0}x{scaled.Height:F0}，按实际 Bounds 出图");
                     using var image = new RenderTargetBitmap(
-                        new PixelSize((int)(main.Bounds.Width * dpi / 96), (int)(main.Bounds.Height * dpi / 96)),
+                        new PixelSize(Math.Max(1, (int)(scaled.Width * dpi / 96)), Math.Max(1, (int)(scaled.Height * dpi / 96))),
                         new Vector(dpi, dpi));
                     image.Render(main);
                     image.Save(Path.Combine(root,$"home-{tag}.png"),PngBitmapEncoderOptions.Default);

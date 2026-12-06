@@ -84,7 +84,9 @@ internal static class StartupReadinessChecks
             var home = main.FindControl<Button>("HomeNav")!;
             check("导航入场期间高亮条不跟随负位移而被裁短", ((TranslateTransform)selection.RenderTransform!).X >= 0 && Math.Abs(selection.Width - home.Bounds.Width) < 0.1);
             await main.StartupEntranceCompletion;
-            check("启动完成后导航高亮保持完整宽度", selection.Width > 180 && !splash.IsVisible);
+            // 不再写死「> 180 像素」：侧栏宽度随窗口/紧凑布局变化，这里只断言高亮条仍与导航项同宽且非零。
+            Console.WriteLine($"[info] 导航高亮宽度 {selection.Width:F1} / 导航项 {home.Bounds.Width:F1}（窗口 {main.Bounds.Width:F0}x{main.Bounds.Height:F0}）");
+            check("启动完成后导航高亮保持完整宽度", selection.Width > 0 && Math.Abs(selection.Width - home.Bounds.Width) < 0.1 && !splash.IsVisible);
         }
         finally { skin.Release.Set(); releaseTexture.TrySetResult(); main.Close(); splash.Close(); }
 
