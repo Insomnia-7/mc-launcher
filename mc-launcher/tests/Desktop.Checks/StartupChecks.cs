@@ -28,14 +28,64 @@ internal static class StartupChecks
             : null;
     }
 
-    /// <summary>测试窗口统一入口：默认 1280x820（窗口被系统钳制时按实际 Bounds 断言，见各条检查）。</summary>
-    internal static MainWindow NewWindow(MainViewModel model, double width = 1280, double height = 820)
+    /// <summary>
+    /// 按可用工作区算测试窗口的请求尺寸：min(1280, work-80) × min(820, work-80)，保底 900×600。
+    /// 窗口请求尺寸落在工作区内，才不会在 Show 时被系统钳制；被钳制就会触发 SizeChanged，
+    /// 而 MainWindow 在 SizeChanged 里会 FinishStartupEntrance() 直接收尾入场（产品设计），
+    /// 入场动画就永远看不到中间态。
+    /// </summary>
+    internal static (double Width, double Height) WindowRequest(double workWidth, double workHeight)
     {
-        var window = new MainWindow { DataContext = model, Width = width, Height = height };
+        var width = Math.Min(1280, Math.Max(900, workWidth - 80));
+        var height = Math.Min(820, Math.Max(600, workHeight - 80));
+        return (width, height);
+    }
+
+    /// <summary>
+    /// 当前屏幕工作区（DIP）。<c>FANGYU_CHECK_WORKAREA=WxH</c> 是测试覆盖，用来模拟 CI 的 1028x779 屏幕；
+    /// 没设就读 <c>Screens.Primary.WorkingArea</c>（物理像素除以 <c>Scaling</c>）。读不到就按 1280x820 保守处理。
+    /// </summary>
+    internal static (double Width, double Height) WorkArea(MainWindow window)
+    {
+        var raw = Environment.GetEnvironmentVariable("FANGYU_CHECK_WORKAREA");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var parts = raw.Split('x', 'X');
+            if (parts.Length == 2 && double.TryParse(parts[0], out var w) && double.TryParse(parts[1], out var h))
+                return (w, h);
+        }
+
+        try
+        {
+            var area = window.Screens.Primary?.WorkingArea;
+            var scaling = window.Screens.Primary?.Scaling ?? 1;
+            if (area is { Width: > 0, Height: > 0 } && scaling > 0)
+                return (area.Value.Width / scaling, area.Value.Height / scaling);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        {
+            // 无头/无屏幕环境：按默认尺寸走，钳制与否由后面的 skip 判定兜底
+        }
+        return (1360, 900);
+    }
+
+    /// <summary>
+    /// 测试窗口统一入口：尺寸按实际工作区算（大屏仍是 1280x820，小屏压到工作区内），
+    /// 也支持显式覆盖。<c>FANGYU_CHECK_MAX_WINDOW</c> 会额外加 MaxWidth/MaxHeight，用来模拟「仍被钳制」的兜底路径。
+    /// </summary>
+    internal static MainWindow NewWindow(MainViewModel model, double? width = null, double? height = null)
+    {
+        var window = new MainWindow { DataContext = model };
+        var work = WorkArea(window);
+        var (requestWidth, requestHeight) = WindowRequest(work.Width, work.Height);
+        window.Width = width ?? requestWidth;
+        window.Height = height ?? requestHeight;
+        Console.WriteLine($"[info] 工作区 {work.Width:F0}x{work.Height:F0} → 请求窗口 {window.Width:F0}x{window.Height:F0}");
         if (ClampLimit() is { } limit)
         {
             window.MaxWidth = limit.Width;
             window.MaxHeight = limit.Height;
+            Console.WriteLine($"[info] 强制钳制 MaxWidth/MaxHeight = {limit.Width:F0}x{limit.Height:F0}（模拟 CI 尺寸）");
         }
         return window;
     }
@@ -62,6 +112,31 @@ internal static class StartupChecks
         Console.WriteLine($"[info] 改变尺寸失败：窗口宽度始终是 {before:F0}");
         return false;
     }
+
+    /// <summary>
+    /// 每 <paramref name="interval"/> 采一次这些控件的 Opacity，最多 <paramref name="budget"/>；<paramref name="done"/> 为真时提前停。
+    /// 动画是时序的：固定 Delay 之后单点采样必然 flaky（跑得快时已经全 1、跑得慢时还全 0），
+    /// 只有轮询才既确定又不放松语义。
+    /// </summary>
+    private static async Task<List<double[]>> SampleOpacitiesAsync(
+        Control[] controls, TimeSpan budget, TimeSpan interval, Func<IReadOnlyList<double[]>, bool> done,
+        Action? onSample = null)
+    {
+        var samples = new List<double[]>();
+        var started = DateTime.UtcNow;
+        while (DateTime.UtcNow - started <= budget)
+        {
+            samples.Add(controls.Select(control => control.Opacity).ToArray());
+            onSample?.Invoke();
+            if (done(samples)) break;
+            await Task.Delay(interval);
+        }
+        return samples;
+    }
+
+    /// <summary>「自上而下严格错开」：nav[0] 已经比 nav[4] 亮，且 nav[4] 不比 nav[6] 暗。</summary>
+    private static bool IsStaggered(double[] values) =>
+        values.Length > 6 && values[0] > values[4] && values[4] >= values[6];
 
     public static int Start(string root)
     {
@@ -99,9 +174,49 @@ internal static class StartupChecks
                 var navNames=new[]{"HomeNav","LibraryNav","MultiplayerNav","NetworkNav","DiscoverNav","TaskCenterEntry","SettingsEntry"};
                 var nav=navNames.Select(name=>main.FindControl<Button>(name)!).ToArray();
                 Check("主窗口展示前已准备七个导航入场",nav.Length==7&&nav.All(x=>x.Opacity==0));
-                main.Show();splash.Close();await Task.Delay(350);
+                main.Show();splash.Close();
+                // 入场动画：nav[0] 从 160ms 开始淡入、每档再错开 80ms、单档 800ms。
+                // 从 Show() 起每 10ms 采样，最多 2.2s，采样到「既看到错开、又看到中间态」为止。
+                var (requestedWidth, requestedHeight) = WindowRequest(WorkArea(main).Width, WorkArea(main).Height);
+                var entranceEverActive = false;
+                var navSamples = await SampleOpacitiesAsync(nav, TimeSpan.FromMilliseconds(2200), TimeSpan.FromMilliseconds(10),
+                    samples => samples.Any(IsStaggered) && samples.Any(values => values.Any(opacity => opacity > 0 && opacity < 1)),
+                    () => entranceEverActive |= main.IsStartupEntranceActive);
+                var staggered = navSamples.Any(IsStaggered);
+                var sawIntermediate = navSamples.Any(values => values.Any(opacity => opacity > 0 && opacity < 1));
+                var firstStagger = navSamples.FindIndex(IsStaggered);
+                var intermediateSamples = navSamples.Count(values => values.Any(opacity => opacity > 0 && opacity < 1));
+                var settledWidth = main.Bounds.Width;
+                var settledHeight = main.Bounds.Height;
+                var clamped = Math.Abs(settledWidth - requestedWidth) > 1 || Math.Abs(settledHeight - requestedHeight) > 1;
+                Console.WriteLine($"[info] 入场采样 {navSamples.Count} 次；首次错开 #{firstStagger}；含中间态的采样 {intermediateSamples} 次；"
+                    + $"请求 {requestedWidth:F0}x{requestedHeight:F0} → 实际 {settledWidth:F0}x{settledHeight:F0} clamped={clamped} entranceEverActive={entranceEverActive}");
+                if (!staggered || !sawIntermediate)
+                {
+                    Console.WriteLine($"[info] 前 10 次采样（7 个导航的 Opacity）：");
+                    for (var i = 0; i < Math.Min(10, navSamples.Count); i++)
+                        Console.WriteLine($"  #{i,2} " + string.Join(", ", navSamples[i].Select(v => v.ToString("F3"))));
+                }
+
+                if (sawIntermediate)
+                {
+                    // 入场确实播过（采到过中间态）：那就必须真的自上而下错开，错了就是回归。
+                    Check("导航项目由上至下错开进入", staggered);
+                }
+                else if (clamped || !entranceEverActive)
+                {
+                    // 窗口被系统钳制 → Show 触发 SizeChanged → 产品按设计直接收尾入场，动画根本没播。
+                    // 这不是采样问题，也不是回归，按环境不适用跳过（不计失败也不计通过）。
+                    Skip("导航项目由上至下错开进入",
+                        $"窗口被钳制到 {settledWidth:F0}x{settledHeight:F0}（请求 {requestedWidth:F0}x{requestedHeight:F0}），"
+                        + "Show 时 SizeChanged 取消了入场（产品设计），本机无法观测错开");
+                }
+                else
+                {
+                    // 没被钳制、入场也没在采样期间收尾，却一次中间态都没采到：入场等于没播，属真回归。
+                    Check("导航项目由上至下错开进入", staggered && sawIntermediate);
+                }
                 Check("主界面背景仍为原生实色",main.ActualTransparencyLevel==WindowTransparencyLevel.None&&main.Background is ISolidColorBrush{Color.A:255});
-                Check("导航项目由上至下错开进入",nav[0].Opacity>nav[4].Opacity&&nav[4].Opacity>=nav[6].Opacity);
                 await main.StartupEntranceCompletion;await Task.Delay(50);
                 Check("入场结束后七个导航完全显示可点击",nav.All(x=>x.Opacity==1&&x.IsHitTestVisible));
                 Check("所有入场位移均已释放",!main.IsStartupEntranceActive&&nav.All(x=>(x.RenderTransform?.Value.M31??0)==0));

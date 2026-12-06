@@ -35,9 +35,12 @@ internal static class StartupReadinessChecks
         var isolatedData = Path.GetFullPath(Path.Combine(root, "data"));
         if (!string.Equals(Path.GetFullPath(AppPaths.DataDirectory), isolatedData, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Startup fixtures require the isolated test data directory.");
-        var accounts = AccountLibrary.Load(AppPaths.DataDirectory);
+        // 和 App 启动时用同一个保护器读写账号簿：应用可能在别处已经把 accounts.json 加密落盘（MCLA1），
+        // 这里不带保护器去 Load 会读不懂 → readFailed → Save 抛「原账号库读取失败…」，属时序型 flaky。
+        var protector = Launcher.Infrastructure.Security.DpapiSecretProtector.TryCreate();
+        var accounts = AccountLibrary.Load(AppPaths.DataDirectory, protector);
         accounts.AddOrUpdate(new MicrosoftAccount("00112233445566778899aabbccddeeff", "StartupFixture", "fixture", "fixture", DateTimeOffset.UtcNow.AddDays(1)));
-        accounts.Save(AppPaths.DataDirectory);
+        accounts.Save(AppPaths.DataDirectory, protector);
         // A local texture response is held independently of the profile response.
         using var server = new TcpListener(IPAddress.Loopback, 0);
         server.Start();
