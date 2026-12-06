@@ -28,6 +28,34 @@
 - `--sidebar`（`SidebarUiChecks.cs` 期望 240px 与 `SidebarAppIcon`）、`--page-motion`（宿主实色背景断言）现在就跑不过，且不在 CI 里。
 - `scripts/check-ui-m9.ps1` 引用不存在的 `MinecraftLauncher.Desktop.slnx`，已过期。
 
+### 分支当前实测（M8 收尾，2026-12-06）
+
+| 项目 | 结果 |
+|---|---|
+| `build` Desktop.Checks / Core.Checks | 0 错误（13 / 0 警告，均为既有） |
+| Desktop.Checks 默认 | 347 checks passed |
+| `--home` | 101 home checks passed |
+| `--startup-native` | 47 native startup checks passed |
+| `--palette` | 43 command palette checks passed |
+| Core.Checks | 全部 1100 项检查通过 |
+| `--catalog-refinement` | 18 passed |
+| `--resource-interaction` | 11 passed |
+| `--resource-native` | 13 passed |
+| `--instance-storage` | 53 passed |
+| `--library-storage` | 14 passed |
+| Core.Checks `--persistent-task-failures` | 14 passed, 0 failed |
+| Core.Checks `--forge-pause` | 33 passed, 0 failed |
+| `src/Launcher.App`（WPF 遗留） | 编译通过，0 错误 |
+| 单文件发布 `packaging/publish-desktop.ps1 -Lean -Compress` | 出包 `方隅.exe` 24.50 MiB；`FANGYU_SMOKE_TEST=1` 启动到「界面就绪 3975 ms」后退出码 0 |
+| 分支基线 | `origin/main` = `17f524f`，分支包含最新 main，无需 rebase |
+| 版本号 | 未改动（分支相对 main 没有改任何 `.csproj` / `props` / 版本文件） |
+
+本机跑法与门禁脚本的三处差异（都是环境限制，不是代码问题）：
+
+- `build` 用 `--no-restore`：本 shell 的令牌读不到 `%APPDATA%\NuGet\NuGet.Config`，还原阶段直接失败；包缓存 `NUGET_PACKAGES=D:\nuget\packages` 与 `obj/project.assets.json` 都是现成的。
+- `Core.Checks --forge-pause` 必须走 apphost（`Core.Checks.exe`），与 CI `desktop-release.yml:51` 一致；用 `dotnet Core.Checks.dll` 启动时假 Java 取到的是 dotnet muxer，子进程 `dotnet -jar …` 起不来。
+- `%TEMP%` 不可写：测试与单文件包解压都要写临时目录，本次用 `TEMP` / `TMP` / `DOTNET_BUNDLE_EXTRACT_BASE_DIR` / `MCLAUNCHER_HOME` 指到工作区外的 scratch 目录完成。
+
 ## 2. 关键事实
 
 - Desktop 端锁死浅色：`MainViewModel.Appearance.cs` 的 `SetThemeMode` 对非 Light 直接 return，所以「只做浅色」与现状一致。
@@ -59,6 +87,13 @@
 | 设置：交错入场 / 启动后最小化 / 下载并发 / 恢复默认 | 全部落地并写盘（`appearance.json` 的 `stagger` / `minimizeAfterLaunch`、`download-queue.json` 的 `maxConcurrency`）；启动后最小化仅 Windows | ✅ |
 | 骨架 shimmer | 仅资源搜索有静态骨架 | ⏳（先测切页耗时） |
 | 深色主题 | Desktop 已锁浅色 | ⛔ |
+| 面包屑行（游戏库 › 全部实例） | 无 | ⏳ |
+| 底部状态栏（实例数 / 已选 / 排序 / 键位提示 + 下载进度） | 默认隐藏，默认套件断言「默认状态不显示底部状态行」 | ⛔ 本轮不动 |
+| 整窗全局壁纸 | 保留 1.0.0 的整窗背景图（偏紫），演示是纯浅色平面 | ⚠️ 待用户决定 |
+| 实例表格：加载器彩色徽标 / 相对时间 / 占用大小 | 纯文本加载器、绝对时间、占用显示「—」 | ⏳ |
+| 视图切换样式 | 演示是图标按钮，桌面是「表格 / 卡片」文字 | ⏳ |
+| 侧栏底部 | 演示是版本号 + 「折叠侧栏」，桌面是 MINECRAFT + 实例数 + 汉堡按钮 | ⏳ |
+| 命令面板分组顺序与「当前实例」标签 | 桌面是 实例 / 命令 / 页面，无当前实例标签 | ⏳ |
 
 ## 4. M0 改动清单
 
@@ -71,3 +106,24 @@
 ## 5. 目视检查
 
 检查套件会把截图写到数据根目录，例如 `home-light.png`、`home-collapsed.png`、`appearance.png`、`confirm-delete-danger.png`。M0 之后的一次完整运行截图在 `D:\work\produce\scratch\m0-counts\a\`（本地临时目录，不入库）。
+
+## 6. 逐屏对照（ac-light.html ↔ 桌面端，2026-12-06）
+
+对照方式：桌面端用 `--home` 套件写出的 `reference-home-1440-light.png` 与 `--palette` 套件的 `command-palette-open.png`；演示稿用 headless Edge 渲染 `ac-light.html?demo=0`（`?demo=0` 关掉自动演示，否则截图会停在入场动画或自动弹出的命令面板上）。截图都在本地 scratch，不入库。
+
+已一致的部分：
+
+- 首页区块顺序与层级：横幅 → 命令条（搜索 + `Ctrl K` + 加载器胶囊 + 视图 + 密度）→ 当前实例条（图标 / 名称 / 徽标 / 主按钮）→ 联机与网络状态卡（三项各带状态点）→ 实例表格（复选框 / 名称 / 版本 / 加载器 / 上次游玩 / 占用 / 操作）。
+- 命令面板：搜索框 + `Esc` 徽标、分组结果、选中行左侧强调条 + 浅底、右侧元信息、底部 `↑↓ 选择 / Enter 执行 / Esc 关闭` 与条目数、背景模糊。
+- 启动按钮、徽标、卡片圆角与描边、表格选中行高亮块。
+
+仍有差异的部分（按影响排序）：
+
+1. **整窗全局壁纸**：桌面端保留 1.0.0 的整窗背景图，整体偏紫；演示是纯浅色平面。这是观感差距最大的一处，需要用户决定是继续保留壁纸还是改成演示的平面底色。
+2. **侧栏分组标题**：演示有「启动 / 联机 / 内容 / 系统」四组标题，桌面端没有。
+3. **网络卡形态**：演示是三列横排（联机大厅服务 / 中继节点 / 本地网络），桌面端是三行竖排（联机服务 / 网络连接 / NAT 类型）——桌面端用的是真实数据源，不是演示的示例项。
+4. **底部状态栏**：演示有「实例数 · 已选 · 排序 · 键位提示 + 下载进度」，桌面端默认隐藏（默认套件有断言）。
+5. **面包屑行**：演示在命令条上方有「游戏库 › 全部实例」，桌面端没有。
+6. **实例表格细节**：演示有加载器彩色徽标、相对时间（「3 天前」）和真实占用大小；桌面端是纯文本加载器、绝对时间，占用列显示「—」。
+7. **视图切换与侧栏底部**：演示用图标按钮和「折叠侧栏」，桌面端是「表格 / 卡片」文字和汉堡按钮。
+8. **命令面板细节**：分组顺序（桌面 实例 / 命令 / 页面，演示 命令 / 实例）与演示首项的「当前实例」标签。
