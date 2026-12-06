@@ -18,8 +18,15 @@ internal static class ForgePauseChecks
     private static string Mode(string root) => Path.Combine(root, "installer-mode.fixture");
     private static string Ready(string root) => Path.Combine(root, "installer-ready.fixture");
 
-    public static bool IsInstaller(string[] args) =>
-        args is ["-jar", _, "--installClient", var root] && File.Exists(Mode(root));
+    /// <summary>
+    /// 是不是本夹具在充当 java installer。参数后面可能还跟 <c>--mirror &lt;url&gt;</c>（加载器镜像），
+    /// 所以按 <c>--installClient</c> 的位置取目标目录，不要用固定长度的参数模式。
+    /// </summary>
+    public static bool IsInstaller(string[] args)
+    {
+        var index = Array.IndexOf(args, "--installClient");
+        return index >= 0 && index + 1 < args.Length && File.Exists(Mode(args[index + 1]));
+    }
 
     public static int RunInstaller(string root)
     {

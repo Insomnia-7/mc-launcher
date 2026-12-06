@@ -55,9 +55,7 @@ public sealed class NeoForgeInstallerRunner(
         Directory.CreateDirectory(cacheDirectory);
         var jarPath = Path.Combine(cacheDirectory, jarName);
 
-        var url = legacyLayout
-            ? $"{NeoForgeMaven}/net/neoforged/forge/{minecraftVersion}-{neoForgeVersion}/{jarName}"
-            : $"{NeoForgeMaven}/net/neoforged/neoforge/{neoForgeVersion}/{jarName}";
+        var url = InstallerUrl(minecraftVersion, neoForgeVersion, legacyLayout, jarName);
         await InstallerArtifacts.EnsureJarAsync(installerDownloader ?? downloader, url, jarName,
             cacheDirectory, $"NeoForge {neoForgeVersion}", progress, ct).ConfigureAwait(false);
 
@@ -170,9 +168,9 @@ public sealed class NeoForgeInstallerRunner(
 
     /// <summary>
     /// 把 installer 需要的 maven 产物按标准布局摆到 <c>&lt;gameRoot&gt;/libraries/</c>。
-    /// 范围：<c>libraries[]</c>（带 url/sha1/size，完整性最好）+ processors 的 jar / classpath / args 坐标
-    /// + <c>data</c> 里除「installer 自己下载」和「processor 输出」之外的坐标。
-    /// 返回预置失败的坐标（真的装挂了再拼进异常，不提前中断）。
+    /// 范围：<c>install_profile.libraries</c> + <c>version.json</c> 的运行时库（都带官方 sha1/size，
+    /// 1.20.1-47.1.106 是 40 + 34 = 74 个）+ processors / data 里按坐标推导的输入。
+    /// 全部经 <see cref="LoaderMirror"/> 预置：USTC 镜像优先、逐文件回落官方；失败返回给调用方决定是否致命。
     /// </summary>
     private async Task<List<string>> SeedInstallerInputsAsync(
         InstallProfile profile,
@@ -180,77 +178,143 @@ public sealed class NeoForgeInstallerRunner(
         IProgress<ModpackImportProgress>? progress,
         CancellationToken ct)
     {
-        // 同一个 maven 路径只留一条；libraries 的下载元数据优先（先加进去，后面的合成条目让位）
-        var seeds = new Dictionary<string, SeedEntry>(StringComparer.OrdinalIgnoreCase);
-
-        void Add(string coordinate, string? url, long size, string? sha1)
-        {
-            if (!TryBuildMavenPath(coordinate, out var mavenPath)) return;
-            if (seeds.TryGetValue(mavenPath, out var existing) && existing.HasMetadata) return;
-
-            seeds[mavenPath] = new SeedEntry(
-                mavenPath,
-                url ?? $"{NeoForgeMaven}/{mavenPath}",
-                size,
-                sha1,
-                HasMetadata: url is not null);
-        }
-
-        foreach (var library in profile.Libraries)
-            Add(library.Name, library.Url, library.Size, library.Sha1);
-
-        foreach (var coordinate in profile.ProcessorCoordinates)
-            Add(coordinate, null, 0, null);
-
-        foreach (var coordinate in profile.DataCoordinates)
-        {
-            if (IsMojangMappings(coordinate)) continue;   // MOJMAPS 由 installer 的 DOWNLOAD_MOJMAPS 从 Mojang 拉
-            Add(coordinate, null, 0, null);
-        }
-
         var failures = new List<string>();
-        if (seeds.Count == 0) return failures;
 
-        DownloadEntry ToEntry(SeedEntry seed) => new(
-            seed.Url,
-            Path.Combine("libraries", seed.MavenPath.Replace('/', Path.DirectorySeparatorChar)),
-            seed.Size,
-            seed.Sha1,
-            DownloadKind.Library);
-
-        var withMetadata = seeds.Values.Where(s => s.HasMetadata).Select(ToEntry).ToList();
-        var derived = seeds.Values.Where(s => !s.HasMetadata).Select(ToEntry).ToList();
-
-        var seedProgress = progress is null ? null : new SeedProgress(progress);
-
-        if (withMetadata.Count > 0)
+        // ① 必需库：预置不齐 installer 就得自己去被墙的 neoforged 拉，所以这里失败直接报可读错误。
+        var required = LibraryFiles(profile);
+        if (required.Count > 0)
         {
             progress?.Report(ModpackImportProgress.Of(
-                "准备 NeoForge 安装输入", 0, $"{withMetadata.Count} 个带校验的 installer 依赖"));
-            await downloader.DownloadAsync(withMetadata, gameRoot, seedProgress, ct).ConfigureAwait(false);
+                "准备 NeoForge 安装输入", 0, $"{required.Count} 个带校验的 installer 依赖"));
+            var result = await LoaderMirror.PrefetchAsync(downloader, gameRoot, required, progress,
+                "准备 NeoForge 安装输入", ct).ConfigureAwait(false);
+            if (result.Failures.Count > 0)
+            {
+                throw new InvalidOperationException(PrefetchFailureMessage("NeoForge", result, required.Count));
+            }
         }
 
+        // ② 按坐标推导的输入（processors / data）：可能本来就是 processor 自己产出的，
+        //    404 不代表安装会失败，记下来等 installer 真失败时一起报。
+        var derived = DerivedFiles(profile);
         if (derived.Count > 0)
         {
-            try
-            {
-                progress?.Report(ModpackImportProgress.Of(
-                    "准备 NeoForge 安装输入", 0, $"{derived.Count} 个按坐标推导的 installer 依赖"));
-                await downloader.DownloadAsync(derived, gameRoot, seedProgress, ct).ConfigureAwait(false);
-            }
-            catch (AggregateException ex)
-            {
-                // 少数坐标是 processor 自己产出的（不同 NeoForge 版本的输出名不一样），
-                // 下载 404 不代表安装会失败：记下来，installer 真失败时一起报。
-                failures.AddRange(ex.InnerExceptions.Select(e => e.Message));
-            }
+            progress?.Report(ModpackImportProgress.Of(
+                "准备 NeoForge 安装输入", 0, $"{derived.Count} 个按坐标推导的 installer 依赖"));
+            var result = await LoaderMirror.PrefetchAsync(downloader, gameRoot, derived, progress,
+                "准备 NeoForge 安装输入", ct).ConfigureAwait(false);
+            failures.AddRange(result.Failures);
         }
 
         return failures;
     }
 
+    /// <summary>
+    /// 预置失败时给用户看的一句话：保留「失败数/总数」计数，连续失败提前中止时说明还剩多少没试，
+    /// 并给出关掉镜像直连官方的排障开关。测试断言这段文案（不联网）。
+    /// </summary>
+    internal static string PrefetchFailureMessage(string loader, MirrorPrefetchResult result, int total)
+    {
+        var text = $"{loader} 安装输入预置失败：{result.Failures.Count}/{total} 个库没能从镜像或官方下下来。";
+        if (result.Aborted)
+            text += Environment.NewLine
+                + $"  连续 {LoaderMirror.MaxConsecutiveFailures} 个文件下载失败，已提前中止（剩余 {result.NotAttempted} 个未尝试）。";
+        text += Environment.NewLine + "  例如：" + (result.Failures.FirstOrDefault() ?? "（无明细）");
+        text += Environment.NewLine + "  可设置 MCLAUNCHER_LOADER_MIRROR=off 直连官方后重试，或检查网络设置里的代理。";
+        return text;
+    }
+
+    /// <summary>
+    /// installer 需要的、带官方校验的库：<c>install_profile.libraries</c> + <c>version.json</c> 的运行时库，
+    /// 按 maven 路径去重。测试用它断言 1.20.1-47.1.106 恰好 74 项、每项带 sha1。
+    /// </summary>
+    internal static IReadOnlyList<MirrorFile> LibraryFiles(InstallProfile profile)
+    {
+        var files = new Dictionary<string, MirrorFile>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(ProfileLibrary library)
+        {
+            var path = library.Path;
+            if (string.IsNullOrWhiteSpace(path) && !TryBuildMavenPath(library.Name, out path)) return;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            files[path] = new MirrorFile(path, library.Url ?? $"{NeoForgeMaven}/{path}", library.Size, library.Sha1);
+        }
+
+        foreach (var library in profile.Libraries) Add(library);
+        foreach (var library in profile.RuntimeLibraries) Add(library);
+        return files.Values.ToArray();
+    }
+
+    /// <summary>processors / data 里按坐标推导出来的输入：没有 sha1，可能根本不存在。</summary>
+    private static IReadOnlyList<MirrorFile> DerivedFiles(InstallProfile profile)
+    {
+        var files = new Dictionary<string, MirrorFile>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string coordinate)
+        {
+            if (!TryBuildMavenPath(coordinate, out var path)) return;
+            files[path] = new MirrorFile(path, $"{NeoForgeMaven}/{path}", 0, null);
+        }
+
+        foreach (var coordinate in profile.ProcessorCoordinates) Add(coordinate);
+        foreach (var coordinate in profile.DataCoordinates)
+        {
+            if (IsMojangMappings(coordinate)) continue;   // MOJMAPS 由 installer 的 DOWNLOAD_MOJMAPS 从 Mojang 拉
+            Add(coordinate);
+        }
+
+        return files.Values.ToArray();
+    }
+
+    /// <summary>
+    /// installer jar 永远走官方字节：USTC 镜像那份是同版本不同 build（7,836,067 vs 官方 7,846,890），
+    /// 换掉会让校验/可复现性都说不清。测试断言这里不会出现镜像 host。
+    /// </summary>
+    internal static string InstallerUrl(string minecraftVersion, string neoForgeVersion, bool legacyLayout, string jarName) =>
+        legacyLayout
+            ? $"{NeoForgeMaven}/net/neoforged/forge/{minecraftVersion}-{neoForgeVersion}/{jarName}"
+            : $"{NeoForgeMaven}/net/neoforged/neoforge/{neoForgeVersion}/{jarName}";
+
+    /// <summary>installer jar 里 <c>version.json</c> 的运行时库（和 install_profile 的 libraries 不重叠）。</summary>
+    private static IReadOnlyList<ProfileLibrary> ReadVersionLibraries(ZipArchive archive)
+    {
+        var libraries = new List<ProfileLibrary>();
+        try
+        {
+            if (archive.GetEntry("version.json") is not { } entry) return libraries;
+            using var stream = entry.Open();
+            using var document = JsonDocument.Parse(stream);
+            if (!document.RootElement.TryGetProperty("libraries", out var nodes) || nodes.ValueKind != JsonValueKind.Array)
+                return libraries;
+
+            foreach (var library in nodes.EnumerateArray())
+            {
+                if (ReadString(library, "name") is not { Length: > 0 } name) continue;
+                string? url = null;
+                string? artifactPath = null;
+                string? sha1 = null;
+                long size = 0;
+                if (library.TryGetProperty("downloads", out var downloads) &&
+                    downloads.ValueKind == JsonValueKind.Object &&
+                    downloads.TryGetProperty("artifact", out var artifact) &&
+                    artifact.ValueKind == JsonValueKind.Object)
+                {
+                    url = ReadString(artifact, "url");
+                    artifactPath = ReadString(artifact, "path");
+                    sha1 = ReadString(artifact, "sha1");
+                    if (artifact.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var parsed)) size = parsed;
+                }
+                libraries.Add(new ProfileLibrary(name, url, size, sha1, artifactPath));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            // version.json 坏了就当没有：installer 自己会补
+        }
+        return libraries;
+    }
     /// <summary>解析 installer 里的 <c>install_profile.json</c>。</summary>
-    private static InstallProfile? ReadInstallProfile(string installerJarPath)
+    internal static InstallProfile? ReadInstallProfile(string installerJarPath)
     {
         try
         {
@@ -275,18 +339,20 @@ public sealed class NeoForgeInstallerRunner(
                     string? url = null;
                     long size = 0;
                     string? sha1 = null;
+                    string? artifactPath = null;
                     if (library.TryGetProperty("downloads", out var downloads) &&
                         downloads.ValueKind == JsonValueKind.Object &&
                         downloads.TryGetProperty("artifact", out var artifact) &&
                         artifact.ValueKind == JsonValueKind.Object)
                     {
                         url = ReadString(artifact, "url");
+                        artifactPath = ReadString(artifact, "path");
                         if (artifact.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var parsed))
                             size = parsed;
                         sha1 = ReadString(artifact, "sha1");
                     }
 
-                    libraries.Add(new ProfileLibrary(name, url, size, sha1));
+                    libraries.Add(new ProfileLibrary(name, url, size, sha1, artifactPath));
                 }
             }
 
@@ -329,7 +395,7 @@ public sealed class NeoForgeInstallerRunner(
                 }
             }
 
-            return new InstallProfile(version, minecraft, libraries, processorCoordinates, dataCoordinates);
+            return new InstallProfile(version, minecraft, libraries, processorCoordinates, dataCoordinates, ReadVersionLibraries(archive));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
@@ -555,19 +621,21 @@ public sealed class NeoForgeInstallerRunner(
         return string.Join(Environment.NewLine, all.TakeLast(lines));
     }
 
-    /// <summary>installer 的 <c>install_profile.json</c> 里我们关心的那部分。</summary>
-    private sealed record InstallProfile(
+    /// <summary>
+    /// installer 的 <c>install_profile.json</c> 里我们关心的那部分。
+    /// <c>RuntimeLibraries</c> 来自同 jar 的 <c>version.json</c>（装完写进 versions/&lt;id&gt;/ 的运行时库）：
+    /// 它和 install_profile 的 libraries 不重叠，1.20.1-47.1.106 是 40 + 34 = 74 个。
+    /// </summary>
+    internal sealed record InstallProfile(
         string? Version,
         string? MinecraftVersion,
         IReadOnlyList<ProfileLibrary> Libraries,
         IReadOnlyList<string> ProcessorCoordinates,
-        IReadOnlyList<string> DataCoordinates);
+        IReadOnlyList<string> DataCoordinates,
+        IReadOnlyList<ProfileLibrary> RuntimeLibraries);
 
     /// <summary>一条 <c>libraries[]</c>：坐标 + 下载器给的 url/sha1/size（可能缺）。</summary>
-    private sealed record ProfileLibrary(string Name, string? Url, long Size, string? Sha1);
-
-    /// <summary>一条待预置的 maven 文件。HasMetadata 表示 url 来自 profile 而非自己拼的。</summary>
-    private sealed record SeedEntry(string MavenPath, string Url, long Size, string? Sha1, bool HasMetadata);
+    internal sealed record ProfileLibrary(string Name, string? Url, long Size, string? Sha1, string? Path = null);
 
     /// <summary>
     /// <c>data</c> 里这些键是 processor 的产出或 installer 自己下载的，预置它们既下不到也会挡住 installer：
@@ -586,13 +654,4 @@ public sealed class NeoForgeInstallerRunner(
         "PATCHED",
     };
 
-    /// <summary>下载器进度 → 整合包导入进度（阶段名固定，detail 用文件名）。</summary>
-    private sealed class SeedProgress(IProgress<ModpackImportProgress> inner) : IProgress<DownloadProgress>
-    {
-        public void Report(DownloadProgress value) =>
-            inner.Report(ModpackImportProgress.Of(
-                "准备 NeoForge 安装输入",
-                value.TotalFiles > 0 ? Math.Clamp(value.CompletedFiles * 100.0 / value.TotalFiles, 0, 100) : 0,
-                value.CurrentFile));
-    }
 }

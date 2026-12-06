@@ -128,6 +128,16 @@ jobs:
           & $exe (Join-Path $env:RUNNER_TEMP 'mod-check-bypass') '--mod-check-bypass'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Core.Checks --loader-mirror
+        id: loader_mirror
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe '--loader-mirror'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 汇总：列出每一步的 outcome，任何一步不是 success 就让整个 job 失败。
       - name: Gate summary
         id: gate_summary
@@ -144,6 +154,7 @@ jobs:
           STARTUP_NATIVE_OUTCOME: ${{ steps.startup_native.outcome }}
           MOD_CHECK_BYPASS_CORE_OUTCOME: ${{ steps.mod_check_bypass_core.outcome }}
           MOD_CHECK_BYPASS_DESKTOP_OUTCOME: ${{ steps.mod_check_bypass_desktop.outcome }}
+          LOADER_MIRROR_OUTCOME: ${{ steps.loader_mirror.outcome }}
         run: |
           $results = [ordered]@{
             'build'          = $env:BUILD_OUTCOME
@@ -156,6 +167,7 @@ jobs:
             'startup-native' = $env:STARTUP_NATIVE_OUTCOME
             'mod-check-bypass-core' = $env:MOD_CHECK_BYPASS_CORE_OUTCOME
             'mod-check-bypass-desktop' = $env:MOD_CHECK_BYPASS_DESKTOP_OUTCOME
+            'loader-mirror' = $env:LOADER_MIRROR_OUTCOME
           }
 
           $failed = @($results.GetEnumerator() | Where-Object { $_.Value -ne 'success' })
@@ -177,12 +189,12 @@ jobs:
           }
 
           if ($failed.Count -eq 0) {
-            Write-Host '全部 10 个步骤通过。'
+            Write-Host '全部 11 个步骤通过。'
             exit 0
           }
 
           $names = ($failed | ForEach-Object { $_.Key }) -join '、'
-          $message = "红灯步骤（$($failed.Count)/10）：$names"
+          $message = "红灯步骤（$($failed.Count)/11）：$names"
           Write-Host $message
           if (Test-Path env:GITHUB_STEP_SUMMARY) {
             '' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
