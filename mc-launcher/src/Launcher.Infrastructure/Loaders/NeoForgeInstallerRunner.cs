@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -18,7 +19,8 @@ public sealed class NeoForgeInstallerRunner(
     IDownloader downloader,
     IJavaLocator javaLocator,
     TimeSpan? installTimeout = null,
-    IDownloader? installerDownloader = null) : INeoForgeInstaller
+    IDownloader? installerDownloader = null,
+    Action<string>? warn = null) : INeoForgeInstaller
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(8);
 
@@ -56,8 +58,10 @@ public sealed class NeoForgeInstallerRunner(
         var jarPath = Path.Combine(cacheDirectory, jarName);
 
         var url = InstallerUrl(minecraftVersion, neoForgeVersion, legacyLayout, jarName);
-        await InstallerArtifacts.EnsureJarAsync(installerDownloader ?? downloader, url, jarName,
-            cacheDirectory, $"NeoForge {neoForgeVersion}", progress, ct).ConfigureAwait(false);
+        var pin = LoaderInstallerPins.Find(neoForgeVersion);
+        var acquisition = await AcquireInstallerAsync(installerDownloader ?? downloader, url, jarName, cacheDirectory,
+            neoForgeVersion, pin, LoaderMirror.Enabled, progress, ct).ConfigureAwait(false);
+        if (acquisition.Warn is { Length: > 0 } mirrorWarning) warn?.Invoke(mirrorWarning);
 
         // ③ installer 自己声明版本 id（neoforge-21.4.123），不拼
         var profile = ReadInstallProfile(jarPath)
@@ -274,6 +278,190 @@ public sealed class NeoForgeInstallerRunner(
         legacyLayout
             ? $"{NeoForgeMaven}/net/neoforged/forge/{minecraftVersion}-{neoForgeVersion}/{jarName}"
             : $"{NeoForgeMaven}/net/neoforged/neoforge/{neoForgeVersion}/{jarName}";
+
+    internal enum InstallerOrigin { Official, Mirror }
+
+    /// <summary>installer 的取得方式；<see cref="Warn"/> 非空时调用方应记一条 warn（审计用）。</summary>
+    internal sealed record InstallerAcquisition(InstallerOrigin Origin, string? Warn);
+
+    /// <summary>
+    /// 取 installer jar：**官方优先**（现有行为不变），官方失败后才在「已验证清单」允许时走镜像兜底，
+    /// 并且必须过**双校验**（整包 sha1 ∈ 允许集合 且 jar 内 install_profile.json 的 sha1 等于钉住值）。
+    /// 版本不在清单里 → 不静默降级，直接给「需要能访问 maven.neoforged.net 或配置代理」的可读错误。
+    /// <c>MCLAUNCHER_LOADER_MIRROR=off</c> 时镜像路径整体关闭（调用方传 mirrorEnabled=false）。
+    ///
+    /// 复用缓存也过同一套校验：清单里的版本，缓存不通过就丢弃并重取；不在清单里的版本保持旧行为（信任缓存）。
+    /// </summary>
+    internal static async Task<InstallerAcquisition> AcquireInstallerAsync(
+        IDownloader downloader, string officialUrl, string jarName, string cacheDirectory,
+        string neoForgeVersion, LoaderInstallerPins.Pin? pin, bool mirrorEnabled,
+        IProgress<ModpackImportProgress>? progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(downloader);
+        var jarPath = Path.Combine(cacheDirectory, jarName);
+
+        // ⓪ 缓存复用：钉住的版本必须先过双校验（旧行为是直接信任缓存，等于只在下载时校验）。
+        var cacheNote = (string?)null;
+        if (TryAcceptCachedInstaller(jarPath, pin, out var rejected))
+            return new InstallerAcquisition(InstallerOrigin.Official, null);
+        cacheNote = rejected;
+
+        try
+        {
+            await InstallerArtifacts.EnsureJarAsync(downloader, officialUrl, jarName, cacheDirectory,
+                $"NeoForge {neoForgeVersion}", progress, ct).ConfigureAwait(false);
+            return new InstallerAcquisition(InstallerOrigin.Official, cacheNote);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException &&
+                                   !Launcher.Application.Diagnostics.DiskErrors.IsDiskFull(ex))
+        {
+            if (!mirrorEnabled || pin is null)
+                throw new InvalidOperationException(WithNote(NoVerifiedMirrorMessage(neoForgeVersion, pin is null), cacheNote), ex);
+
+            var candidates = LoaderMirror.Candidates(officialUrl, enabled: true);
+            var reasons = new List<string>();
+            var tempName = jarName + ".mirror";
+            var tempPath = Path.Combine(cacheDirectory, tempName);
+
+            // Candidates() = [USTC, bmclapi2, 官方]；官方那一条上面已经试过，这里只走镜像。
+            foreach (var mirrorUrl in candidates.Take(Math.Max(0, candidates.Count - 1)))
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    progress?.Report(ModpackImportProgress.Of($"下载 NeoForge {neoForgeVersion} installer", 0, "镜像兜底"));
+                    TryDelete(tempPath);
+                    await downloader.DownloadAsync([new DownloadEntry(mirrorUrl, tempName, 0, null, DownloadKind.Library)],
+                        cacheDirectory, null, ct).ConfigureAwait(false);
+
+                    if (!MatchesPin(tempPath, pin, out var detail, out var usedSha1))
+                    {
+                        reasons.Add(detail);
+                        TryDelete(tempPath);
+                        continue;
+                    }
+
+                    TryDelete(jarPath);
+                    File.Move(tempPath, jarPath, overwrite: true);
+                    return new InstallerAcquisition(InstallerOrigin.Mirror,
+                        WithNote(MirrorInstallerWarning(neoForgeVersion, usedSha1, pin), cacheNote));
+                }
+                catch (Exception mirrorError) when (mirrorError is not OperationCanceledException &&
+                                                    !Launcher.Application.Diagnostics.DiskErrors.IsDiskFull(mirrorError))
+                {
+                    reasons.Add(mirrorError.Message);
+                    TryDelete(tempPath);
+                }
+            }
+
+            throw new InvalidOperationException(WithNote(PinnedMirrorRejectedMessage(neoForgeVersion, pin, reasons), cacheNote), ex);
+        }
+    }
+
+    /// <summary>
+    /// 缓存复用前的判定：没有缓存 / 缓存不像 installer → 不可用（去下载）；
+    /// 版本不在钉住清单 → 信任缓存（旧行为，明确不校验）；
+    /// 版本在清单 → 双校验，不通过就**删掉**缓存并给出说明（调用方继续走官方→镜像）。
+    /// </summary>
+    internal static bool TryAcceptCachedInstaller(string jarPath, LoaderInstallerPins.Pin? pin, out string? rejectedNote)
+    {
+        rejectedNote = null;
+        if (!File.Exists(jarPath) || !InstallerArtifacts.IsInstallerJar(jarPath)) return false;
+        if (pin is null) return true;
+
+        if (MatchesPin(jarPath, pin, out var detail, out _)) return true;
+
+        TryDelete(jarPath);
+        rejectedNote = $"缓存里的 NeoForge installer 校验失败（{detail}），已丢弃并重新获取。";
+        return false;
+    }
+
+    private static string? WithNote(string? message, string? note) =>
+        note is null ? message : note + (message is null ? string.Empty : Environment.NewLine + message);
+
+    /// <summary>
+    /// 双校验：整包 sha1 必须 ∈ 允许集合，jar 内 <c>install_profile.json</c> 的 sha1 必须等于钉住值。
+    /// 只解出这一个条目（限 4 MB），不把整包解到磁盘。
+    /// </summary>
+    internal static bool MatchesPin(string path, LoaderInstallerPins.Pin pin, out string detail, out string actualSha1)
+    {
+        detail = string.Empty;
+        actualSha1 = string.Empty;
+        if (!File.Exists(path)) { detail = "文件不存在"; return false; }
+
+        try
+        {
+            actualSha1 = ComputeSha1Async(path).GetAwaiter().GetResult();
+            if (!LoaderInstallerPins.Allows(pin, actualSha1))
+            {
+                detail = $"整包 sha1={actualSha1} 不在允许集合（期望 {string.Join(" 或 ", pin.AllowedSha1)}）";
+                return false;
+            }
+
+            using var archive = ZipFile.OpenRead(path);
+            if (archive.GetEntry("install_profile.json") is not { } entry)
+            {
+                detail = "jar 内没有 install_profile.json";
+                return false;
+            }
+            if (entry.Length > 4 * 1024 * 1024)
+            {
+                detail = $"install_profile.json 过大（{entry.Length} B）";
+                return false;
+            }
+
+            using var stream = entry.Open();
+            var profileSha1 = Convert.ToHexString(SHA1.HashData(stream)).ToLowerInvariant();
+            if (!string.Equals(profileSha1, pin.InstallProfileSha1, StringComparison.OrdinalIgnoreCase))
+            {
+                detail = $"install_profile.json sha1={profileSha1}（期望 {pin.InstallProfileSha1}）";
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            detail = "读取失败：" + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>版本不在清单 / 镜像关闭时给用户看的话（不含路径与账号）。</summary>
+    internal static string NoVerifiedMirrorMessage(string neoForgeVersion, bool pinMissing) =>
+        $"下载 NeoForge {neoForgeVersion} installer 失败：官方 maven.neoforged.net 不可达"
+        + (pinMissing
+            ? $"，且 {neoForgeVersion} 没有已验证的镜像安装器（钉住哈希清单里没有这一版）。"
+            : "，镜像也不可用。")
+        + "首次安装该版本需要能访问 maven.neoforged.net，或给启动器配置代理后重试。";
+
+    /// <summary>镜像双校验失败时的话：带期望 sha1 与「镜像可能已更新」的提示。</summary>
+    internal static string PinnedMirrorRejectedMessage(string neoForgeVersion, LoaderInstallerPins.Pin pin, IReadOnlyList<string> reasons) =>
+        $"NeoForge {neoForgeVersion} installer 镜像校验失败：镜像内容与钉住的哈希不符（期望 sha1 {string.Join(" 或 ", pin.AllowedSha1)}；"
+        + $"install_profile.json 期望 sha1 {pin.InstallProfileSha1}）。镜像可能已更新，需复核后再更新清单。"
+        + (reasons.Count > 0 ? Environment.NewLine + "  明细：" + string.Join("；", reasons) : string.Empty);
+
+    /// <summary>走镜像时记的 warn：带钉住 sha1 与版本差异说明；不写路径与账号。</summary>
+    internal static string MirrorInstallerWarning(string neoForgeVersion, string usedSha1, LoaderInstallerPins.Pin pin)
+    {
+        var kind = string.Equals(usedSha1, pin.OfficialSha1, StringComparison.OrdinalIgnoreCase)
+            ? "官方字节"
+            : "已验证镜像 build（旧版安装器程序 3.0.20，install_profile/version 与官方逐字节一致）";
+        return $"[loader-mirror] NeoForge {neoForgeVersion} installer 走镜像兜底：sha1 {usedSha1}（{kind}），"
+            + $"已通过「钉住 sha1 + install_profile.json sha1 {pin.InstallProfileSha1}」双校验。";
+    }
+
+    private static async Task<string> ComputeSha1Async(string path)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await SHA1.HashDataAsync(stream).ConfigureAwait(false)).ToLowerInvariant();
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>installer jar 里 <c>version.json</c> 的运行时库（和 install_profile 的 libraries 不重叠）。</summary>
     private static IReadOnlyList<ProfileLibrary> ReadVersionLibraries(ZipArchive archive)

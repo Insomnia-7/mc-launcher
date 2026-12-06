@@ -25,7 +25,8 @@ internal static class InstallerArtifacts
         throw new InvalidDataException($"{loader} installer 下载内容无效：{jarPath}");
     }
 
-    private static bool IsInstallerJar(string path)
+    /// <summary>盘上这份是不是一个「看起来像 installer」的 jar（MANIFEST + install_profile.json）。缓存复用判定要用。</summary>
+    internal static bool IsInstallerJar(string path)
     {
         if (!File.Exists(path)) return false;
         try
