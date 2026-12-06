@@ -6,6 +6,7 @@ using Launcher.Application.Experience;
 using Launcher.Application.Install;
 using Launcher.Application.Mods;
 using Launcher.Application.Operations;
+using Microsoft.Extensions.Logging;
 
 namespace Launcher.App.ViewModels;
 
@@ -26,6 +27,8 @@ public sealed partial class MainViewModel
     private PackUpdatePlan? _packPlan;
     private CancellationTokenSource? _packPreparation;
     private string? _packRoot, _packInstance;
+    /// <summary>上一次启动被模组兼容性检查拦住时列出的 IsError 问题；空表示当前没有拦截。</summary>
+    private IReadOnlyList<InspectionIssue> _blockedModIssues = [];
     [ObservableProperty] private bool _packBusy;
     [ObservableProperty] private string _packHint = "检查平台版本，或选择本地整合包，先预览差异再更新。";
     [ObservableProperty] private ModpackRelease? _selectedPackRelease;
@@ -47,25 +50,80 @@ public sealed partial class MainViewModel
         _packUpdates = _modpackInstaller.CreateUpdateService();
         PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(SelectedInstance) or nameof(GameRoot)) ResetPackContext();
+            if (e.PropertyName is nameof(SelectedInstance) or nameof(GameRoot)) { ResetPackContext(); ResetModCheckBypass(); }
             if (e.PropertyName is nameof(CanEditExperience) or nameof(PackBusy)) OnPropertyChanged(nameof(CanManagePack));
+            if (e.PropertyName is nameof(IsBusy) or nameof(IsLoggingIn) or nameof(IsSelectedGameStarting)) ForceLaunchSkippingModCheckCommand.NotifyCanExecuteChanged();
             if (e.PropertyName == nameof(DetailTab)) { OnPropertyChanged(nameof(IsPackDetailTab)); if (IsPackDetailTab) RefreshPackRecovery(); }
         };
-        BeforeLaunchChecks = async (id, ct) =>
+        BeforeLaunchChecks = async (id, skipModCompatibility, ct) =>
         {
+            if (skipModCompatibility)
+            {
+                // 只放行「模组兼容性结论」：回滚拦截状态、记一条带数量与类别的日志，然后交给后续预检。
+                var ignored = _blockedModIssues.ToArray();
+                _blockedModIssues = [];
+                NotifyModCheckBypassChanged();
+                if (ignored.Length > 0)
+                    _logger.LogWarning("{BypassLog}", ModCheckBypass.LogLine(ignored.Length, ignored.Select(issue => issue.Title).Distinct()));
+                return true;
+            }
             var root = GameRoot;
             var environment = InstanceEnvironment.Resolve(root, id);
             var mods = Path.Combine(root, "instances", id, ".minecraft", "mods");
             var issues = await Task.Run(() => ModCompatibility.Inspect(Directory.Exists(mods) ? Directory.EnumerateFiles(mods) : [], environment.GameVersion, environment.LoaderSlug, environment.LoaderVersion, ct: ct, runtimeFiles:InstanceEnvironment.RuntimeModFiles(root,id)), ct);
             if (issues.Any(i => i.IsError))
             {
+                _blockedModIssues = issues.Where(issue => issue.IsError).ToArray();
                 InspectionIssues.Clear(); foreach (var issue in issues) InspectionIssues.Add(issue);
+                NotifyModCheckBypassChanged();
                 IsDetailOpen = true; DetailTab = 4;
-                StatusText = "启动前发现模组问题，请先查看日志与诊断。";
+                StatusText = $"启动前发现 {_blockedModIssues.Count} 个模组问题，已拦住这次启动；可在「日志与诊断」页选择仍然启动。";
                 return false;
             }
+            _blockedModIssues = [];
+            NotifyModCheckBypassChanged();
             return true;
         };
+    }
+
+    /// <summary>上一次启动被模组兼容性检查拦住、且问题还在列表里时才给逃生口——没有 IsError 就完全不出现。</summary>
+    public bool ShowsModCheckBypass => _blockedModIssues.Count > 0 && InspectionIssues.Any(issue => issue.IsError);
+
+    /// <summary>逃生口文案：说清 N 个问题会被忽略、游戏可能起不来或崩溃。</summary>
+    public string ModCheckBypassConsequence => ModCheckBypass.Consequence(_blockedModIssues.Count);
+
+    /// <summary>逃生口旁说明「只跳过什么」，让用户知道安全预检还在。</summary>
+    public string ModCheckBypassScope => ModCheckBypass.ScopeNote;
+
+    private void NotifyModCheckBypassChanged()
+    {
+        OnPropertyChanged(nameof(ShowsModCheckBypass));
+        OnPropertyChanged(nameof(ModCheckBypassConsequence));
+        ForceLaunchSkippingModCheckCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>换实例/换游戏库：上一实例的拦截状态与没花掉的放行条都不该带过去。</summary>
+    private void ResetModCheckBypass()
+    {
+        _blockedModIssues = [];
+        _modCheckBypass.Clear();
+        NotifyModCheckBypassChanged();
+    }
+
+    private bool CanForceLaunchSkippingModCheck() => ShowsModCheckBypass && CanLaunch();
+
+    /// <summary>
+    /// 「仍然启动（跳过启动前检查）」：必须由用户显式点击，只对紧接着的一次启动生效。
+    /// 跳过的是模组兼容性结论，不是任何安全前提。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanForceLaunchSkippingModCheck))]
+    private async Task ForceLaunchSkippingModCheckAsync()
+    {
+        if (!CanForceLaunchSkippingModCheck()) return;
+        _modCheckBypass.Request();
+        await LaunchAsync();
+        // 连启动入口都没进（CanLaunch 变了）就作废，别把放行条留给下一次不明不白的启动。
+        if (_modCheckBypass.Requested) _modCheckBypass.Clear();
     }
     private void ResetPackContext()
     {

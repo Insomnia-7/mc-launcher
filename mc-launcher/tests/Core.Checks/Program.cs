@@ -121,6 +121,10 @@ if(args.Contains("--library-storage"))
 {
     await LibraryStorageChecks.RunAsync(Check); Console.WriteLine($"Library storage: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;
 }
+if(args.Contains("--mod-check-bypass"))
+{
+    ModCheckBypassChecks.Run(Check); Console.WriteLine($"Mod check bypass: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;
+}
 if(args.Contains("--launcher-update"))
 {
     await LauncherUpdateChecks.RunAsync(Check);Console.WriteLine($"Launcher update: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;

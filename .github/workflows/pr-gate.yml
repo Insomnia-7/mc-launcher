@@ -108,6 +108,26 @@ jobs:
           & $exe (Join-Path $env:RUNNER_TEMP 'startup-native') '--startup-native'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Core.Checks --mod-check-bypass
+        id: mod_check_bypass_core
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe '--mod-check-bypass'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Desktop.Checks --mod-check-bypass
+        id: mod_check_bypass_desktop
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'mod-check-bypass') '--mod-check-bypass'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 汇总：列出每一步的 outcome，任何一步不是 success 就让整个 job 失败。
       - name: Gate summary
         id: gate_summary
@@ -122,6 +142,8 @@ jobs:
           ARCHITECTURE_OUTCOME: ${{ steps.architecture.outcome }}
           LIBRARY_STORAGE_OUTCOME: ${{ steps.library_storage.outcome }}
           STARTUP_NATIVE_OUTCOME: ${{ steps.startup_native.outcome }}
+          MOD_CHECK_BYPASS_CORE_OUTCOME: ${{ steps.mod_check_bypass_core.outcome }}
+          MOD_CHECK_BYPASS_DESKTOP_OUTCOME: ${{ steps.mod_check_bypass_desktop.outcome }}
         run: |
           $results = [ordered]@{
             'build'          = $env:BUILD_OUTCOME
@@ -132,6 +154,8 @@ jobs:
             'architecture'   = $env:ARCHITECTURE_OUTCOME
             'library-storage' = $env:LIBRARY_STORAGE_OUTCOME
             'startup-native' = $env:STARTUP_NATIVE_OUTCOME
+            'mod-check-bypass-core' = $env:MOD_CHECK_BYPASS_CORE_OUTCOME
+            'mod-check-bypass-desktop' = $env:MOD_CHECK_BYPASS_DESKTOP_OUTCOME
           }
 
           $failed = @($results.GetEnumerator() | Where-Object { $_.Value -ne 'success' })
@@ -153,12 +177,12 @@ jobs:
           }
 
           if ($failed.Count -eq 0) {
-            Write-Host '全部 8 个步骤通过。'
+            Write-Host '全部 10 个步骤通过。'
             exit 0
           }
 
           $names = ($failed | ForEach-Object { $_.Key }) -join '、'
-          $message = "红灯步骤（$($failed.Count)/8）：$names"
+          $message = "红灯步骤（$($failed.Count)/10）：$names"
           Write-Host $message
           if (Test-Path env:GITHUB_STEP_SUMMARY) {
             '' | Add-Content -Path $env:GITHUB_STEP_SUMMARY

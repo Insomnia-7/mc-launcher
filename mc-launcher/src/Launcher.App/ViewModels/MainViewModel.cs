@@ -1281,6 +1281,11 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private readonly HashSet<string> _startingGames=[];
+    /// <summary>
+    /// 用户显式点过「仍然启动（跳过启动前检查）」之后的一次性放行条。
+    /// 每次启动取走一次，绝不长期免检；只放行模组兼容性结论，其它启动前提照常检查。
+    /// </summary>
+    private readonly ModCheckBypass _modCheckBypass = new();
     public bool IsGameStarting(string id)=>_startingGames.Contains(id);
     public bool IsSelectedGameStarting=>SelectedInstance is {} instance&&IsGameStarting(instance.InstanceId);
     partial void LaunchingGamesChanged();
@@ -1291,6 +1296,9 @@ public sealed partial class MainViewModel : ObservableObject
         Download.RefreshInstalledResource();LaunchingGamesChanged();
     }
     private bool CanLaunch() => !IsBusy && !IsLoggingIn && SelectedInstance is not null&&!IsSelectedGameStarting;
+
+    /// <summary>取走一次「跳过模组检查」放行条；没有申请过就返回 false（默认仍然拦截）。</summary>
+    private bool ConsumeModCheckBypass() => _modCheckBypass.Consume();
 
     private Launcher.Domain.Launch.ServerAddress? _launchServer;
     public async Task LaunchIntoServerAsync(Launcher.Domain.Launch.ServerAddress address)
@@ -1305,6 +1313,9 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LaunchAsync()
     {
         if (!CanLaunch()) return;
+        // 放行条只吃一次：取走之后本次启动就按「用户显式申请过跳过模组检查」处理，
+        // 失败重试时会重新检查（默认仍拦截）。
+        var skipModCompatibility = ConsumeModCheckBypass();
         var multiplayerTarget=_launchServer;
         if (!RefreshGameRootHealth()) return;
         using var operation = Launcher.Application.Operations.GameOperationCoordinator.Shared.TryEnter(GameRoot, "准备游戏启动");
@@ -1341,7 +1352,7 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
-            if (BeforeLaunchChecks is not null && !await BeforeLaunchChecks(instance.InstanceId, cts.Token)) return;
+            if (BeforeLaunchChecks is not null && !await BeforeLaunchChecks(instance.InstanceId, skipModCompatibility, cts.Token)) return;
             if (PrepareSharedSettings is not null) await PrepareSharedSettings(instance.InstanceId, cts.Token);
 
             // Forge / NeoForge 的版本 json 只有增量，必须沿 inheritsFrom 合并出完整的
