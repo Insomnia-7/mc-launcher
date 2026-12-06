@@ -1,0 +1,49 @@
+name: Windows PR Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-pr-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and check Windows launcher
+        shell: pwsh
+        run: |
+          dotnet build mc-launcher/MinecraftLauncher.Desktop.slnx -c Release -m:1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build mc-launcher/tests/Platform.Checks -c Release -m:1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $checks = 'Core.Checks', 'Platform.Checks', 'Desktop.Checks', 'Architecture.Check'
+          foreach ($check in $checks) {
+            $executable = "./mc-launcher/tests/$check/bin/Release/net10.0/$check.exe"
+            if ($check -in @('Platform.Checks', 'Desktop.Checks')) {
+              & $executable (Join-Path $env:RUNNER_TEMP $check)
+            } else {
+              & $executable
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & ./mc-launcher/tests/Core.Checks/bin/Release/net10.0/Core.Checks.exe --forge-pause
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($mode in 'library-storage', 'startup-native') {
+            & ./mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe (Join-Path $env:RUNNER_TEMP $mode) "--$mode"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

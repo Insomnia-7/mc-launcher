@@ -32,11 +32,15 @@ public sealed class ForgeInstallerRunner(
         var versionId = $"{minecraftVersion}-forge-{forgeVersion}";
         var versionJson = Path.Combine(gameRoot, "versions", versionId, versionId + ".json");
 
-        if (File.Exists(versionJson))
+        if (InstallerArtifacts.HasVersionJson(versionJson, versionId))
         {
             progress?.Report(ModpackImportProgress.Of($"Forge {forgeVersion} 已安装", 100, versionId));
             return versionId;
         }
+
+        // 记下盘上原有的产物：后面 installer 跑挂或写坏时，只清本次自己写出来的那份，
+        // 不动旧布局（如 1.12.2-forge1.12.2-…）或别的版本 id 留下的文件。
+        var previousVersionJson = InstallerArtifacts.VersionJsonState.Capture(versionJson);
 
         Directory.CreateDirectory(gameRoot);
 
@@ -133,7 +137,7 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             string tail;
             lock (output) tail = Tail(output.ToString(), 12);
             throw new TimeoutException(
@@ -144,13 +148,13 @@ public sealed class ForgeInstallerRunner(
         catch (OperationCanceledException)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             throw;
         }
 
-        if (process.ExitCode != 0 || !File.Exists(versionJson))
+        if (process.ExitCode != 0)
         {
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             var tail = Tail(output.ToString(), 20);
             throw new InvalidOperationException(
                 $"Forge installer 失败（exit {process.ExitCode}）"
@@ -158,6 +162,7 @@ public sealed class ForgeInstallerRunner(
                 + Environment.NewLine + tail);
         }
 
+        InstallerArtifacts.CheckInstalledVersion("Forge", versionId, versionJson, previousVersionJson);
         progress?.Report(ModpackImportProgress.Of($"Forge {forgeVersion} 安装完成", 100, versionId));
         return versionId;
     }

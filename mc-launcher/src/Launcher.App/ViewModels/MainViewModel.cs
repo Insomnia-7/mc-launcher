@@ -1337,6 +1337,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!File.Exists(versionPath))
             {
                 StatusText = $"找不到版本文件：{versionPath}";
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GamePreflight);
                 return;
             }
 
@@ -1413,6 +1414,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 StatusText = preflight.Summary();
                 DiagnosisText = "缺少启动必需的文件\n\n" + preflight.Describe();
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GamePreflight);
                 return;
             }
 
@@ -1423,6 +1425,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!await IsDirectoryWritableAsync(context.GameDirectory))
             {
                 StatusText = $"游戏目录不可写：{context.GameDirectory}";
+                CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameDirectory);
                 return;
             }
 
@@ -1457,6 +1460,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "启动失败");
+            CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameStartException, ex.HResult);
             StatusText = DescribeFailure("启动失败：", ex);
             // 被 SmartScreen / 杀软拦住时给可操作的步骤，而不是把系统错误码丢给用户
             if (BlockedAppGuidance.TryFor(ex) is { } blocked)
@@ -1539,6 +1543,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         // 崩溃结论都在日志尾部，认出来比让用户自己翻两千行 stack trace 有用
+        // 只记类别和数字退出码：日志路径、令牌、JVM 参数都不落进 crash.log。
+        if (exitCode != 0 || !windowShown)
+            CrashDiagnostic.Record(AppPaths.DataDirectory, CrashDiagnosticKind.GameExit, exitCode);
         var diagnosis = exitCode==0?null:StartupDiagnostics.Analyze(logPath);
 
         await PlatformUi.RunOnUiAsync(() =>

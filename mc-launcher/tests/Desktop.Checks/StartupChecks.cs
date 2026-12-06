@@ -86,6 +86,21 @@ internal static class StartupChecks
                     Grid.GetRowSpan(background) == 3 && Grid.GetColumnSpan(background) == 2 &&
                     main.FindControl<Border>("WindowHeader")?.Background is ISolidColorBrush { Color.A: < 255 } &&
                     main.FindControl<Border>("SidebarPanel")?.Background is ISolidColorBrush { Color.A: < 255 });
+                try { throw new InvalidOperationException("Bearer SYNTHETIC_TOKEN D:\\Users\\TestUser\\profile"); }
+                catch (Exception ex) { Launcher.Desktop.Program.RecordUnhandledException(ex); }
+                var crashPath = Path.Combine(AppPaths.DataDirectory, "crash.log");
+                var crashBytes = File.Exists(crashPath) ? File.ReadAllText(crashPath) : string.Empty;
+                Check("模拟未捕获异常写入本机标记且不保存私密消息",
+                    File.Exists(crashPath) && !crashBytes.Contains("SYNTHETIC_TOKEN") &&
+                    !crashBytes.Contains("TestUser") && !crashBytes.Contains(@"D:\"));
+                Check("未触发导出时本机没有诊断包", !Directory.EnumerateFiles(AppPaths.DataDirectory, "*.zip", SearchOption.AllDirectories).Any());
+                model.PromptForPreviousCrash();
+                Check("检测到上次异常时提示用户主动导出",
+                    model.IsConfirmOpen && model.ConfirmOkText == "导出脱敏诊断包" && !model.ConfirmDetail.Contains("TestUser"));
+                model.ConfirmCancelCommand.Execute(null);
+                Check("取消导出不产生诊断包且不重复提示", !Directory.EnumerateFiles(AppPaths.DataDirectory, "*.zip", SearchOption.AllDirectories).Any());
+                model.PromptForPreviousCrash();
+                Check("关闭异常提示后不会重复弹出", !model.IsConfirmOpen);
                 main.Width = 1660;
                 main.Height = 1060;
                 await Task.Delay(150);

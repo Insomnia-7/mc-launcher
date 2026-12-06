@@ -32,6 +32,14 @@ internal static class ForgePauseChecks
             Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(root))!);
             File.WriteAllText(VersionJson(root), "{\"id\":\"" + VersionId(root) + "\"}");
         }
+        if (mode == "bad-json")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(root))!);
+            File.WriteAllText(VersionJson(root), "{");
+            return 0;
+        }
+        // 「installer 说自己成功，但什么都没写」：拿来验「盘上原有的文件不是本次的，不能删」
+        if (mode == "silent") return 0;
         if (mode == "nonzero") return 1;
         if (mode == "complete")
         {
@@ -131,6 +139,71 @@ internal static class ForgePauseChecks
                 var neo = new NeoForgeInstallerRunner(fixture, fixture, TimeSpan.FromSeconds(4));
                 Task<string> Install(string game, CancellationToken ct = default) =>
                     isNeo ? neo.InstallAsync(Game, NeoForge, game, ct: ct) : forge.InstallAsync(Game, Forge, game, ct: ct);
+                var damaged = Path.Combine(root, prefix + "invalid");
+                Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(damaged))!);
+                File.WriteAllText(VersionJson(damaged), """{"id":"another-version"}""");
+                File.WriteAllText(Mode(damaged), "bad-json");
+                string? invalidOutput = null;
+                try { await Install(damaged); }
+                catch (InvalidDataException ex) { invalidOutput = ex.Message; }
+                check(prefix + " 无效缓存不能冒充已安装，损坏的新产物给出重试操作",
+                    invalidOutput?.Contains("重试") == true && !File.Exists(VersionJson(damaged)), invalidOutput);
+                File.WriteAllText(Mode(damaged), "complete");
+                check(prefix + " 重试生成有效版本文件", await Install(damaged) == VersionId(damaged) && File.Exists(Patch(damaged)), null);
+
+                // 盘上原有的、本次安装没动过的坏文件：报错让人重试，但别替用户删掉（可能是别的版本 id 的残骸）。
+                var foreign = Path.Combine(root, prefix + "foreign");
+                var foreignJson = VersionJson(foreign);
+                Directory.CreateDirectory(Path.GetDirectoryName(foreignJson)!);
+                File.WriteAllText(foreignJson, """{"id":"another-version"}""");
+                var foreignBytes = File.ReadAllBytes(foreignJson);
+                File.WriteAllText(Mode(foreign), "silent");
+                string? foreignOutput = null;
+                try { await Install(foreign); }
+                catch (InvalidDataException ex) { foreignOutput = ex.Message; }
+                check(prefix + " 没被本次安装动过的旧文件不删，只报错重试",
+                    foreignOutput?.Contains("重试") == true && File.Exists(foreignJson) &&
+                    File.ReadAllBytes(foreignJson).SequenceEqual(foreignBytes), foreignOutput);
+                File.WriteAllText(Mode(foreign), "complete");
+                check(prefix + " 保留旧文件后重试仍能装好",
+                    await Install(foreign) == VersionId(foreign) && File.Exists(Patch(foreign)), null);
+
+                // 已装好的版本文件正被别的句柄占着（杀软扫描 / 启动器自己在读）：不能判坏、不能重装、不能删。
+                var busy = Path.Combine(root, prefix + "busy");
+                Directory.CreateDirectory(Path.GetDirectoryName(VersionJson(busy))!);
+                File.WriteAllText(VersionJson(busy), "{\"id\":\"" + VersionId(busy) + "\"}");
+                File.WriteAllText(Mode(busy), "silent");
+                string? busyId = null;
+                Exception? busyFailure = null;
+                using (new FileStream(VersionJson(busy), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    try { busyId = await Install(busy); }
+                    catch (Exception ex) { busyFailure = ex; }
+                }
+                check(prefix + " 版本文件被占用时按已安装处理，不重装也不删",
+                    busyFailure is null && busyId == VersionId(busy) && File.Exists(VersionJson(busy)),
+                    busyFailure is null ? busyId : busyFailure.GetType().Name + ": " + busyFailure.Message);
+
+                if (isNeo)
+                {
+                    // NeoForge 1.20.1 的 47.x 是旧布局：maven 落在 net.neoforged:forge，版本 id 与 Forge 同形
+                    // <mc>-forge-<ver>（见 ClassPathBuilder 里 NeoForge 1.20.1 的等价布局）。
+                    // 必须在下载 7 MB installer 之前就认出「已经装过」。
+                    var legacy = Path.Combine(root, "neo-legacy");
+                    var legacyId = "1.20.1-forge-47.1.6";
+                    var legacyJson = Path.Combine(legacy, "versions", legacyId, legacyId + ".json");
+                    Directory.CreateDirectory(Path.GetDirectoryName(legacyJson)!);
+                    File.WriteAllText(legacyJson, "{\"id\":\"" + legacyId + "\"}");
+                    File.WriteAllText(Mode(legacy), "silent");
+                    string? legacyFound = null;
+                    Exception? legacyFailure = null;
+                    try { legacyFound = await neo.InstallAsync("1.20.1", "47.1.6", legacy); }
+                    catch (Exception ex) { legacyFailure = ex; }
+                    check("NeoForge 1.20.1 旧布局 <mc>-forge-<ver> 已装即返回，不再下 installer",
+                        legacyFailure is null && legacyFound == legacyId &&
+                        !Directory.Exists(Path.Combine(legacy, ".cache")) && !File.Exists(Patch(legacy)),
+                        legacyFailure is null ? legacyFound : legacyFailure.GetType().Name + ": " + legacyFailure.Message);
+                }
                 foreach (var mode in new[] { "early", "partial", "nonzero" })
                 {
                     var game = Path.Combine(root, prefix + mode);

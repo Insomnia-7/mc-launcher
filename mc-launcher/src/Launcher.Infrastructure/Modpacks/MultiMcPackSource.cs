@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Application.Diagnostics;
+using Launcher.Application.Experience;
 using Launcher.Application.Install;
+using Launcher.Application.Instances;
 using Launcher.Domain.Modpacks;
 
 namespace Launcher.Infrastructure.Modpacks;
@@ -58,6 +61,38 @@ public sealed class MultiMcPackSource : IModpackSource
     public string SourcePath { get; }
 
     public ModrinthPack Pack { get; }
+
+    public ExternalGameImportPreview PreviewCopy(string destinationLibrary, CancellationToken ct)
+    {
+        var library = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destinationLibrary));
+        ExperienceFiles.RejectLinks(SourcePath);
+        ExperienceFiles.RejectLinks(library);
+        if (string.Equals(library, SourcePath, StringComparison.OrdinalIgnoreCase) ||
+            IsUnder(library, SourcePath) || IsUnder(SourcePath, library))
+            throw new IOException("原实例与目标游戏库必须在互不包含的目录中。");
+        var target = Path.Combine(library,"instances");
+        var game = _gameDirectory;
+        long size = 0;
+        if (game is not null)
+        {
+            ExperienceFiles.RejectLinks(game);
+            foreach (var file in Directory.EnumerateFiles(game, "*", CopyEnumeration()))
+            {
+                ct.ThrowIfCancellationRequested();
+                size = checked(size + new FileInfo(file).Length);
+            }
+        }
+        var worlds = game is null ? [] : ExternalGameImport.FindWorlds(game);
+        return new ExternalGameImportPreview(Pack.MinecraftVersion ?? "", target, worlds, size, DiskSpaceProbe.FreeBytes(target));
+    }
+
+    private static EnumerationOptions CopyEnumeration() => new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = true,
+        MatchType = MatchType.Simple
+    };
 
     public Task<byte[]?> ReadIconAsync(CancellationToken ct = default) =>
         PackIconReader.FromDirectoryAsync(SourcePath,
@@ -164,16 +199,7 @@ public sealed class MultiMcPackSource : IModpackSource
 
         ct.ThrowIfCancellationRequested();
 
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            // 不跟 junction / 符号链接：防目录环，也防顺着链接跑出实例目录
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = true,
-            MatchType = MatchType.Simple,
-        };
-
-        var files = Directory.EnumerateFiles(gameRoot, "*", options).ToList();
+        var files = Directory.EnumerateFiles(gameRoot, "*", CopyEnumeration()).ToList();
         var total = files.Count;
 
         LongPath.EnsureDirectory(root);

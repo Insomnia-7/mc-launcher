@@ -1950,6 +1950,7 @@ InstanceLifecycleChecks.Run(Check);
 await HorizonManifestChecks.RunAsync(Check);
 await ArgumentArrayChecks.RunAsync(Check);
 ModMetadataChecks.Run(Check);
+ModCompatibilityForgeChecks.Run(Check);
 RuntimeModChecks.Run(Check);
 await AssetIndexIdentityChecks.RunAsync(Check);
 await OptimizationChecks.RunAsync(Check);

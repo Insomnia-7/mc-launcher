@@ -40,10 +40,10 @@ public sealed class NeoForgeInstallerRunner(
             ? $"forge-{minecraftVersion}-{neoForgeVersion}-installer.jar"
             : $"neoforge-{neoForgeVersion}-installer.jar";
 
-        // ① 已装过就不下：先用可推导的 id 探一遍（新版 neoforge-<ver>，旧版 forge-<mc>-<ver>）
+        // ① 已装过就不下：先用可推导的 id 探一遍（新版 neoforge-<ver>，1.20.1 旧布局 <mc>-forge-<ver>）
         foreach (var candidate in ExpectedVersionIds(minecraftVersion, neoForgeVersion, legacyLayout))
         {
-            if (!File.Exists(VersionJsonPath(gameRoot, candidate))) continue;
+            if (!InstallerArtifacts.HasVersionJson(VersionJsonPath(gameRoot, candidate), candidate)) continue;
             progress?.Report(ModpackImportProgress.Of($"NeoForge {neoForgeVersion} 已安装", 100, candidate));
             return candidate;
         }
@@ -66,15 +66,18 @@ public sealed class NeoForgeInstallerRunner(
             ?? throw new InvalidOperationException($"NeoForge installer 里读不到 install_profile.json：{jarPath}");
 
         var versionId = string.IsNullOrWhiteSpace(profile.Version)
-            ? (legacyLayout ? $"forge-{minecraftVersion}-{neoForgeVersion}" : $"neoforge-{neoForgeVersion}")
+            ? LegacyVersionId(minecraftVersion, neoForgeVersion, legacyLayout)
             : profile.Version!;
 
         var versionJson = VersionJsonPath(gameRoot, versionId);
-        if (File.Exists(versionJson))
+        if (InstallerArtifacts.HasVersionJson(versionJson, versionId))
         {
             progress?.Report(ModpackImportProgress.Of($"NeoForge {neoForgeVersion} 已安装", 100, versionId));
             return versionId;
         }
+
+        // 记下盘上原有的产物：installer 跑挂或写坏时只清本次自己写出来的那份。
+        var previousVersionJson = InstallerArtifacts.VersionJsonState.Capture(versionJson);
 
         // ④ 找 Java：MC ≥ 1.20.5 要 21，更早要 17；取满足条件的最低版本省内存
         var requiredJava = InstallerJavaRequirement.Read(gameRoot, minecraftVersion, RequiredJavaMajor(profile.MinecraftVersion ?? minecraftVersion));
@@ -136,7 +139,7 @@ public sealed class NeoForgeInstallerRunner(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             throw new TimeoutException(
                 $"NeoForge installer 超过 {(installTimeout ?? DefaultTimeout).TotalMinutes:F0} 分钟未结束，已终止"
                 + FormatSeedFailures(seedFailures));
@@ -145,21 +148,22 @@ public sealed class NeoForgeInstallerRunner(
         catch (OperationCanceledException)
         {
             TryKill(process);
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
             throw;
         }
 
-        if (process.ExitCode != 0 || !File.Exists(versionJson))
+        if (process.ExitCode != 0)
         {
             var tail = Tail(output.ToString(), 20);
 
-            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson);
+            InstallerArtifacts.RemoveFailedVersionJson(process, versionJson, previousVersionJson);
 
             throw new InvalidOperationException(
                 $"NeoForge installer 失败（exit {process.ExitCode}）" + Environment.NewLine + tail
                 + FormatSeedFailures(seedFailures));
         }
 
+        InstallerArtifacts.CheckInstalledVersion("NeoForge", versionId, versionJson, previousVersionJson);
         progress?.Report(ModpackImportProgress.Of($"NeoForge {neoForgeVersion} 安装完成", 100, versionId));
         return versionId;
     }
@@ -476,14 +480,31 @@ public sealed class NeoForgeInstallerRunner(
         return first.Length > 0 && int.TryParse(first[0], out var major) && major >= 40;
     }
 
+    /// <summary>
+    /// installer 没给 <c>version</c> 时自己拼的 id。旧布局必须跟真实产物同形
+    /// （NeoForge 1.20.1 的版本 id 是 <c>1.20.1-forge-47.1.6</c>，跟 Forge 一样的 <c>&lt;mc&gt;-forge-&lt;ver&gt;</c>），
+    /// 否则装成功也认不出来。
+    /// </summary>
+    private static string LegacyVersionId(string minecraftVersion, string neoForgeVersion, bool legacyLayout) =>
+        legacyLayout ? $"{minecraftVersion}-forge-{neoForgeVersion}" : $"neoforge-{neoForgeVersion}";
+
     /// <summary>可推导的版本 id，用来在下载 7 MB 的 jar 之前判断「是不是已经装过」。</summary>
     private static IEnumerable<string> ExpectedVersionIds(string minecraftVersion, string neoForgeVersion, bool legacyLayout)
     {
-        if (legacyLayout) yield return $"forge-{minecraftVersion}-{neoForgeVersion}";
-        else yield return $"neoforge-{neoForgeVersion}";
+        // 首选 installer 真会写出来的那个形状。
+        yield return LegacyVersionId(minecraftVersion, neoForgeVersion, legacyLayout);
 
-        if (legacyLayout) yield return $"neoforge-{neoForgeVersion}";
-        else yield return $"forge-{minecraftVersion}-{neoForgeVersion}";
+        // 旧布局再兜两个历史形状：早期实现猜的是 forge-<mc>-<ver>，
+        // 也有安装器把 id 写成 neoforge-<ver>。命中哪个都算已装，避免白下 7 MB 的 jar 重跑一遍。
+        if (legacyLayout)
+        {
+            yield return $"forge-{minecraftVersion}-{neoForgeVersion}";
+            yield return $"neoforge-{neoForgeVersion}";
+        }
+        else
+        {
+            yield return $"forge-{minecraftVersion}-{neoForgeVersion}";
+        }
     }
 
     private static string VersionJsonPath(string gameRoot, string versionId) =>
