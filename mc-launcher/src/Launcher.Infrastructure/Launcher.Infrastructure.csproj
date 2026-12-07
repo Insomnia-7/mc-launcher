@@ -8,6 +8,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Multiplayer/EasyTierPackages.json" LogicalName="Launcher.EasyTierPackages.json" />
     <EmbeddedResource Include="$(CurseForgeApiKeyFile)" LogicalName="Launcher.CurseForge.ProjectKey" Condition="'$(CurseForgeApiKeyFile)' != '' And Exists('$(CurseForgeApiKeyFile)')" />
+    <!-- 加载器镜像的枚举/URL 断言要直接测内部实现（LoaderMirrorChecks）。 -->
+    <InternalsVisibleTo Include="Core.Checks" />
     <ProjectReference Include="..\Launcher.Application\Launcher.Application.csproj" />
     <ProjectReference Include="..\Launcher.Domain\Launcher.Domain.csproj" />
   </ItemGroup>

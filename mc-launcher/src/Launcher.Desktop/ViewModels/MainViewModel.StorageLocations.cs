@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Launcher.Application.Diagnostics;
 using Launcher.Application.Experience;
 using Launcher.Application.Instances;
 using Launcher.Application.Operations;
+using Launcher.Infrastructure.Modpacks;
 
 namespace Launcher.App.ViewModels;
 
@@ -18,6 +20,8 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _libraryDiscoveryHint = "选择上级文件夹查找游戏库；查找不会修改来源。";
     [ObservableProperty] private bool _dataRestartRequired;
     [ObservableProperty] private string _dataMoveHint = "";
+    [ObservableProperty] private bool _externalCopyActive;
+    [ObservableProperty] private int _externalCopyPercent;
     partial void OnDataRestartRequiredChanged(bool value) => OnPropertyChanged(nameof(HasOverlay));
     public string DataRootPath => AppPaths.DataDirectory;
     public string LocationSummary => $"游戏：{GameRoot}\n启动器数据、Java、缓存与备份：{AppPaths.DataDirectory}";
@@ -52,8 +56,12 @@ public sealed partial class MainViewModel
         catch (Exception ex) { StorageHint=ex.Message; }
         finally { IsBusy=false; IsToolBusy=false; _locationCopyCts=null; }
     }
-    public bool CanCopyExternalLibrary => !IsBusy && SelectedLibraryCandidate is { IsFangyu: false } && ExternalVersion is not null && ExternalRuntime is not null;
+    public bool CanCopyExternalLibrary => !IsBusy && SelectedLibraryCandidate is { IsFangyu: false } candidate &&
+        (candidate.IsMultiMc || ExternalVersion is not null && ExternalRuntime is not null);
     public bool CanUseFoundLibrary => !IsBusy && SelectedLibraryCandidate is { IsFangyu: true };
+    public bool ShowsExternalRuntime => SelectedLibraryCandidate is { IsFangyu: false, IsMultiMc: false };
+    /// <summary>MultiMC 实例直接导入当前游戏库，不弹「选空文件夹」，按钮文案要说清楚。</summary>
+    public string CopyExternalLibraryActionText => SelectedLibraryCandidate is { IsMultiMc: true } ? "复制导入到当前游戏库…" : "复制导入到空文件夹…";
     [RelayCommand] private void UsePortableGameRoot()
     {
         if (!CanRunTool()) return;
@@ -107,9 +115,9 @@ public sealed partial class MainViewModel
     }
     partial void OnSelectedLibraryCandidateChanged(GameLibraryCandidate? value)
     {
-        OnPropertyChanged(nameof(CanCopyExternalLibrary)); OnPropertyChanged(nameof(CanUseFoundLibrary));
+        OnPropertyChanged(nameof(CanCopyExternalLibrary)); OnPropertyChanged(nameof(CanUseFoundLibrary)); OnPropertyChanged(nameof(ShowsExternalRuntime)); OnPropertyChanged(nameof(CopyExternalLibraryActionText));
         ExternalVersion = null; ExternalVersions.Clear(); ExternalRuntimes.Clear(); ExternalRuntime = null;
-        if (value is null) return;
+        if (value is null || value.IsMultiMc) return;
         foreach (var version in GameLibraryDiscovery.Versions(value.Path)) ExternalVersions.Add(version);
         ExternalVersion = ExternalVersions.FirstOrDefault();
     }
@@ -120,6 +128,8 @@ public sealed partial class MainViewModel
         ExternalRuntimes.Add(library.Path);
         var isolated = Path.Combine(library.Path, "versions", value);
         if (Directory.Exists(isolated)) ExternalRuntimes.Add(isolated);
+        var nested = Path.Combine(isolated, ".minecraft");
+        if (Directory.Exists(nested)) ExternalRuntimes.Add(nested);
         // Do not infer foreign launcher's isolation setting. The player reviews the real directory.
         ExternalRuntime = null;
         LibraryDiscoveryHint = "请选择原运行目录：里面应当能看到原来的 saves、mods 和 config。共享目录与版本隔离目录均列在下方。";
@@ -171,10 +181,74 @@ public sealed partial class MainViewModel
     }
     [RelayCommand] private async Task CopyExternalLibraryAsync()
     {
-        if (!CanCopyExternalLibrary || !CanRunTool() || SelectedLibraryCandidate is not {} source || ExternalVersion is not {} version || ExternalRuntime is not {} runtime) return;
+        if (!CanCopyExternalLibrary || !CanRunTool() || SelectedLibraryCandidate is not {} source) return;
+        if (source.IsMultiMc) { await PreviewMultiMcImportAsync(source.Path); return; }
+        if (ExternalVersion is not {} version || ExternalRuntime is not {} runtime) return;
         var destination = await PlatformUi.PickFolderAsync("选择一个空文件夹接收游戏副本");
         if (destination is null) return;
-        AskConfirm("复制导入外部游戏", "复制共享依赖和选中版本的存档、模组与配置，逐文件校验。来源保持原状；完成后切换到新库。", $"来源：{source.Path}\n版本：{version}\n原运行目录：{runtime}\n目标：{destination}", "开始复制", () => _ = CopyExternalCoreAsync(source.Path, version, runtime, destination));
+        await PreviewExternalImportAsync(source.Path, version, runtime, destination);
+    }
+    internal async Task PreviewMultiMcImportAsync(string source)
+    {
+        if (!CanRunTool() || !RefreshGameRootHealth()) return;
+        var target = GameRoot;
+        using var cts = _locationCopyCts = new();
+        IsBusy = IsToolBusy = true;
+        LibraryDiscoveryHint = "正在统计复制大小与存档…";
+        try
+        {
+            var (pack, preview) = await Task.Run(async () =>
+            {
+                await using var input = MultiMcPackSource.Open(source);
+                return (input.Pack, input.PreviewCopy(target, cts.Token));
+            }, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            preview.EnsureSpace();
+            if (InstanceRegistry.Load(target).Instances.Any(x => x.Name == pack.Name && x.Source == pack.SourceLabel))
+                throw new IOException("目标库已有同名 MultiMC / Prism 实例。请先在原启动器为待迁入实例改名，避免覆盖已有存档。");
+            LibraryDiscoveryHint = "已完成复制预览。";
+            AskConfirm("复制导入 MultiMC / Prism 实例", "原目录保持原状。导入后两个启动器中的存档各自推进、互不覆盖。游戏和加载器缺少的依赖另行下载。",
+                FormatMigrationPreview(preview, $"{pack.Name} · {preview.Version}", source),
+                "开始复制", () => _ = QueueExperienceTaskAsync(new("import", "导入 " + pack.Name, target, null, new() { ["path"] = source })));
+        }
+        catch (OperationCanceledException) { LibraryDiscoveryHint = "已取消预览，未复制任何文件。"; }
+        catch (Exception ex) { LibraryDiscoveryHint = ex.Message; if (!ShowsStorage) StatusText = ex.Message; }
+        finally { _locationCopyCts = null; IsBusy = IsToolBusy = false; }
+    }
+
+    [RelayCommand]
+    private async Task ImportMultiMcFolderAsync()
+    {
+        if (!CanRunTool()) return;
+        var source = await PlatformUi.PickFolderAsync("选择 MultiMC / Prism 实例文件夹");
+        if (source is not null) await PreviewMultiMcImportAsync(source);
+    }
+
+    private static string FormatMigrationPreview(ExternalGameImportPreview preview, string instance, string source)
+    {
+        var worlds = preview.Worlds.Count == 0 ? "无" : "\n" + string.Join("\n", preview.Worlds);
+        var free = preview.AvailableBytes is { } bytes ? DiskSpaceProbe.Megabytes(bytes) : "无法确认";
+        return $"实例（1 个）：{instance}\n存档（{preview.Worlds.Count} 个）：{worlds}\n预计复制：{DiskSpaceProbe.Megabytes(preview.Bytes)}（{preview.Bytes:N0} 字节）\n目标可用：{free}\n原运行目录：{source}\n目标：{preview.Destination}";
+    }
+    internal async Task PreviewExternalImportAsync(string source, string version, string runtime, string destination)
+    {
+        if (!CanRunTool()) return;
+        using var cts = _locationCopyCts = new();
+        IsBusy = IsToolBusy = true;
+        LibraryDiscoveryHint = "正在统计复制大小与存档…";
+        try
+        {
+            var preview = await Task.Run(() => ExternalGameImport.Preview(source, version, runtime, destination, cts.Token), cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            preview.EnsureSpace();
+            LibraryDiscoveryHint = "已完成复制预览。";
+            AskConfirm("复制导入外部游戏", "原目录保持原状。导入后两个启动器中的存档各自推进、互不覆盖；复制并校验后切换到新库。",
+                FormatMigrationPreview(preview, preview.Version, runtime),
+                "开始复制", () => _ = CopyExternalCoreAsync(source, version, runtime, preview.Destination));
+        }
+        catch (OperationCanceledException) { LibraryDiscoveryHint = "已取消预览，未复制任何文件。"; }
+        catch (Exception ex) { LibraryDiscoveryHint = ex.Message; }
+        finally { _locationCopyCts = null; IsBusy = IsToolBusy = false; }
     }
     private async Task CopyExternalCoreAsync(string source, string version, string runtime, string destination)
     {
@@ -182,15 +256,23 @@ public sealed partial class MainViewModel
         using var operation = GameOperationCoordinator.Shared.TryEnter(destination, "复制导入");
         if (operation is null) return;
         using var cts = _locationCopyCts = new(); IsToolBusy = true; IsBusy = true;
+        ExternalCopyPercent = 0;
+        ExternalCopyActive = true;
         try
         {
-            var progress = new Progress<string>(text => LibraryDiscoveryHint = "正在复制并校验：" + text);
+            LibraryDiscoveryHint = "正在准备目标目录…";
+            var progress = new Progress<ExternalGameCopyProgress>(copy =>
+            {
+                if (_locationCopyCts != cts || cts.IsCancellationRequested) return;
+                ExternalCopyPercent = copy.Percent;
+                LibraryDiscoveryHint = $"正在复制并校验（{copy.Percent}%）：{copy.File}";
+            });
             await Task.Run(() => ExternalGameImport.CopyAsync(source, version, runtime, destination, progress, cts.Token), cts.Token);
             if (!TryUseGameRoot(destination, out var error)) throw new IOException("副本已完成，但保存位置失败：" + error);
             LibraryDiscoveryHint = "导入完成；来源文件保持原状。已切换到：" + destination;
         }
         catch (OperationCanceledException) { LibraryDiscoveryHint = "复制已取消，临时副本已清理，来源保持原状。"; }
         catch (Exception ex) { LibraryDiscoveryHint = ex.Message; }
-        finally { _locationCopyCts = null; IsToolBusy = false; IsBusy = false; }
+        finally { _locationCopyCts = null; ExternalCopyActive = false; IsToolBusy = false; IsBusy = false; }
     }
 }

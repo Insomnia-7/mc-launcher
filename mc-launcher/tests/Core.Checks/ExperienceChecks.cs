@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using Launcher.Application.Accounts;
+using Launcher.Application.Diagnostics;
 using Launcher.Application.Experience;
 using Launcher.Application.Install;
 using Launcher.Application.Mods;
@@ -102,6 +103,42 @@ internal static class ExperienceChecks
                 var texts=new List<string>();foreach(var entry in zip.Entries){using var reader=new StreamReader(entry.Open());texts.Add(await reader.ReadToEndAsync());}
                 Check("诊断包不含账号文件或原始令牌",zip.Entries.All(e=>!e.FullName.Contains("accounts"))&&!string.Join("",texts).Contains("TOP_SECRET"));
             }
+            // —— 异常诊断：自动记录只保存结构化字段，导出必须由用户主动触发 ——
+            var crashData = Path.Combine(root, "crash");
+            CrashDiagnostic.Record(crashData, CrashDiagnosticKind.GameStartException, 42);
+            var marker = Path.Combine(crashData, "crash.log");
+            var recorded = CrashDiagnostic.Read(crashData)!;
+            Check("游戏启动失败会写入本地 crash.log", recorded.Kind == CrashDiagnosticKind.GameStartException && recorded.Code == 42);
+            CrashDiagnostic.Record(crashData, CrashDiagnosticKind.GameExit, 1);
+            var earlyExit = CrashDiagnostic.Read(crashData)!;
+            Check("游戏提前退出只记录类别、时间和数字退出码", earlyExit.Kind == CrashDiagnosticKind.GameExit && earlyExit.Code == 1 &&
+                earlyExit.Describe().Contains("游戏进程异常退出") && earlyExit.Describe().Contains("错误码：1"));
+            Check("自动写入的 crash.log 不含用户目录与绝对路径", !File.ReadAllText(marker).Contains(@"D:\") &&
+                !File.ReadAllText(marker).Contains("Users") && !File.ReadAllText(marker).Contains(root));
+            CrashDiagnostic.Record(crashData, CrashDiagnosticKind.GamePreflight);
+            var noCode = CrashDiagnostic.Read(crashData)!;
+            Check("没有错误码的事件不写空字段", noCode is { Code: null } && !noCode.Describe().Contains("错误码"));
+            CrashDiagnostic.Record(crashData, CrashDiagnosticKind.GameExit, 1);
+            var withPrivateData = File.ReadAllText(marker).Insert(1, "\"PrivateDetail\":" + System.Text.Json.JsonSerializer.Serialize(secret) + ",");
+            File.WriteAllText(marker, withPrivateData);
+            var crashZip = Path.Combine(root, "crash.zip");
+            await DiagnosticBundle.ExportCrashAsync(crashZip, CrashDiagnostic.Read(crashData)!, "1.0.0");
+            using (var zip = ZipFile.OpenRead(crashZip))
+            using (var reader = new StreamReader(zip.Entries.Single().Open()))
+            {
+                var summary = await reader.ReadToEndAsync();
+                Check("异常诊断包只包含安全摘要，排除会话、用户名和绝对路径", summary.Contains("方隅 1.0.0") && summary.Contains("错误码：1") &&
+                    zip.Entries.Single().FullName == "诊断.txt" &&
+                    !summary.Contains("TOP_SECRET") && !summary.Contains("SECRET_ARG") && !summary.Contains("SECRET_REFRESH") &&
+                    !summary.Contains("SensitiveName") && !summary.Contains(@"D:\Users") && !summary.Contains(root));
+            }
+            CrashDiagnostic.Record(crashData, CrashDiagnosticKind.LauncherException, 43);
+            CrashDiagnostic.Acknowledge(crashData, recorded);
+            Check("确认旧诊断不会移除较新的异常", CrashDiagnostic.Read(crashData)?.Code == 43);
+            CrashDiagnostic.Acknowledge(crashData, CrashDiagnostic.Read(crashData)!);
+            Check("诊断已提示后下次启动不重复提示", CrashDiagnostic.Read(crashData) is null);
+            File.WriteAllText(marker, "{truncated");
+            Check("残缺诊断文件不会阻碍下次启动", CrashDiagnostic.Read(crashData) is null);
             await TasksAsync(Path.Combine(root,"task-data"),gameRoot,Check);
         }
         finally{ExperienceFiles.DeleteTree(root,Path.GetTempPath());}

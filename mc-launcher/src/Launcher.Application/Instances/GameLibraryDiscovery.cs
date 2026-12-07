@@ -3,9 +3,10 @@ using Launcher.Application.Experience;
 
 namespace Launcher.Application.Instances;
 
-public sealed record GameLibraryCandidate(string Path, int Versions, bool IsFangyu)
+public sealed record GameLibraryCandidate(string Path, int Versions, bool IsFangyu, bool IsMultiMc = false)
 {
-    public string Summary => $"{Versions} 个版本 · {(IsFangyu ? "方隅游戏库" : "外部游戏库，复制导入后使用")}";
+    public string Summary => IsMultiMc ? "1 个 MultiMC / Prism 实例" :
+        $"{Versions} 个版本 · {(IsFangyu ? "方隅游戏库" : "外部游戏库，复制导入后使用")}";
 }
 
 public static class GameLibraryDiscovery
@@ -62,12 +63,32 @@ public static class GameLibraryDiscovery
             try
             {
                 ExperienceFiles.RejectLinks(next.Path);
+                var multiMcManifest = System.IO.Path.Combine(next.Path, "mmc-pack.json");
+                if (File.Exists(multiMcManifest))
+                {
+                    ExperienceFiles.RejectLinks(multiMcManifest);
+                    result.Add(new(next.Path, 1, IsFangyu: false, IsMultiMc: true));
+                    continue;
+                }
                 var versions = Versions(next.Path);
                 if (versions.Count > 0)
                 { result.Add(new(next.Path, versions.Count, IsFangyuLibrary(next.Path))); continue; }
                 if (next.Depth >= depth) continue;
                 foreach (var dir in Directory.GetDirectories(next.Path))
-                    if (!ignored.Contains(System.IO.Path.GetFileName(dir))) pending.Enqueue((dir, next.Depth + 1));
+                {
+                    var name = System.IO.Path.GetFileName(dir);
+                    if (!ignored.Contains(name)) pending.Enqueue((dir, next.Depth + 1));
+                    else if (name.Equals("instances", StringComparison.OrdinalIgnoreCase) && next.Depth + 2 <= depth)
+                    {
+                        ExperienceFiles.RejectLinks(dir);
+                        foreach (var instance in Directory.EnumerateDirectories(dir))
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            ExperienceFiles.RejectLinks(instance);
+                            if (File.Exists(System.IO.Path.Combine(instance, "mmc-pack.json"))) pending.Enqueue((instance, next.Depth + 2));
+                        }
+                    }
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }

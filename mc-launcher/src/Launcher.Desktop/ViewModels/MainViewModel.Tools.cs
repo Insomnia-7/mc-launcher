@@ -24,12 +24,14 @@ public sealed partial class MainViewModel
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         yield return Path.Combine(profile, ".minecraft");
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrismLauncher");
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MultiMC");
         if (OperatingSystem.IsMacOS()) yield return Path.Combine(profile, "Library", "Application Support", "minecraft");
         yield return AppContext.BaseDirectory;
         foreach (var drive in DriveInfo.GetDrives())
         {
             if (!drive.IsReady || drive.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
-            foreach (var name in new[] { ".minecraft", "Minecraft", "MC", "PCL", "PCL2", "HMCL", "mclab", "Games" })
+            foreach (var name in new[] { ".minecraft", "Minecraft", "MC", "PCL", "PCL2", "HMCL", "PrismLauncher", "MultiMC", "mclab", "Games" })
                 yield return Path.Combine(drive.RootDirectory.FullName, name);
         }
     }

@@ -16,6 +16,42 @@ internal static class LibraryStorageUiChecks
     {
         void Wait(Task task) { while(!task.IsCompleted) pump(10); task.GetAwaiter().GetResult(); pump(100); }
         model.ShowInstancesCommand.Execute(null); pump(100); capture("library-light",true);
+        var migrate=window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MigrateExistingLibraryButton");
+        check("游戏实例页直接显示迁移入口",migrate.IsEffectivelyVisible&&migrate.Command==model.AutoDetectGameRootCommand);
+        var external=Path.Combine(root,"external", ".minecraft");
+        var externalVersion=Path.Combine(external,"versions","1.21.4");
+        var externalWorld=Path.Combine(externalVersion,"saves","测试世界");
+        Directory.CreateDirectory(externalWorld);
+        File.WriteAllText(Path.Combine(externalVersion,"1.21.4.json"),"""{"id":"1.21.4","type":"release"}""");
+        File.WriteAllText(Path.Combine(externalWorld,"level.dat"),"test-world");
+        var target=Path.Combine(root,"external-target");
+        Wait(model.PreviewExternalImportAsync(external,"1.21.4",externalVersion,target));
+        check("复制前显示版本、存档、空间和目标，并明确隔离推进",model.IsConfirmOpen&&
+            model.ConfirmDetail.Contains("1.21.4")&&model.ConfirmDetail.Contains("测试世界")&&
+            model.ConfirmDetail.Contains("字节")&&model.ConfirmDetail.Contains(target)&&model.ConfirmMessage.Contains("互不覆盖"));
+        model.ConfirmCancelCommand.Execute(null);pump(60);
+        check("取消预览不创建目标、不修改存档",!Directory.Exists(target)&&File.ReadAllText(Path.Combine(externalWorld,"level.dat"))=="test-world");
+        var prismInstance=Path.Combine(root,"prism","instances","迁入实例");
+        var prismGame=Path.Combine(prismInstance,".minecraft");
+        var prismWorld=Path.Combine(prismGame,"saves","原世界");
+        Directory.CreateDirectory(prismWorld);
+        File.WriteAllText(Path.Combine(prismInstance,"mmc-pack.json"),"""{"formatVersion":1,"components":[{"uid":"net.minecraft","version":"1.21.4","dependencyOnly":false}]}""");
+        File.WriteAllText(Path.Combine(prismInstance,"instance.cfg"),"name=迁入实例\n");
+        File.WriteAllText(Path.Combine(prismWorld,"level.dat"),"prism-world");
+        Wait(model.PreviewMultiMcImportAsync(prismInstance));
+        check("MultiMC 预览显示实例、原存档、目标与字节并明确各自独立",model.IsConfirmOpen&&
+            model.ConfirmDetail.Contains("迁入实例")&&model.ConfirmDetail.Contains("原世界")&&
+            model.ConfirmDetail.Contains("字节")&&model.ConfirmDetail.Contains(model.GameRoot)&&model.ConfirmMessage.Contains("互不覆盖"));
+        model.ConfirmCancelCommand.Execute(null);pump(60);
+        check("取消 MultiMC 预览不建实例、不修改原存档",!Directory.Exists(Path.Combine(model.GameRoot,"instances","迁入实例"))&&File.ReadAllText(Path.Combine(prismWorld,"level.dat"))=="prism-world");
+        var clash=Path.Combine(model.GameRoot,"instances","同名检测");
+        new Launcher.Application.Install.InstanceMetadata("迁入实例",null,"MultiMC",null,"1.21.4",DateTimeOffset.Now.ToString("o"),"1.21.4",false).Write(model.GameRoot,"同名检测");
+        Wait(model.PreviewMultiMcImportAsync(prismInstance));
+        check("目标库已有同名实例时拒绝覆盖并给出改名提示",!model.IsConfirmOpen&&model.LibraryDiscoveryHint.Contains("同名"));
+        if(Directory.Exists(clash))Directory.Delete(clash,true);
+        model.SelectedLibraryCandidate=new Launcher.Application.Instances.GameLibraryCandidate(prismInstance,1,false,true);
+        check("MultiMC 候选走当前库导入，不再要求选版本与原运行目录",model.CanCopyExternalLibrary&&!model.ShowsExternalRuntime&&model.CopyExternalLibraryActionText.Contains("当前游戏库"));
+        model.SelectedLibraryCandidate=null;
         var info=window.GetVisualDescendants().OfType<TextBlock>().First(t=>t.Classes.Contains("page-title")&&t.IsEffectivelyVisible);
         FontManager.Current.TryGetGlyphTypeface(new Typeface(info.FontFamily),out var glyph);
         File.WriteAllText(Path.Combine(root,"font-info.txt"),$"Family={info.FontFamily}; resolved={glyph?.FamilyName}; size={info.FontSize}; scaling={window.RenderScaling}");
