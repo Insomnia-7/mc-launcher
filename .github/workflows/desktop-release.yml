@@ -69,7 +69,7 @@ jobs:
       - name: 打包自带运行环境的单文件
         shell: pwsh
         run: |
-          ./mc-launcher/packaging/publish-desktop.ps1 -Lean -Compress -OutputDirectory "$PWD/desktop-payload"
+          ./mc-launcher/packaging/publish-desktop.ps1 -Lean -Compress -Version $env:RELEASE_VERSION -OutputDirectory "$PWD/desktop-payload"
           Copy-Item -LiteralPath desktop-payload/方隅.exe -Destination desktop-payload/Fangyu.exe
       - name: 生成并签名更新清单
         shell: pwsh

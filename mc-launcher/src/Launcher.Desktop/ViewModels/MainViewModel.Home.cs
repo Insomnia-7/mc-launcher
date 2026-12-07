@@ -617,7 +617,14 @@ public sealed partial class MainViewModel
 
     [RelayCommand] private void ToggleHomeCheckAll()
     {
-        if (HomeHasChecked) ClearHomeChecks(); else CheckAllHome();
+        if (!HomeAllChecked)
+        {
+            CheckAllHome();
+            return;
+        }
+
+        foreach (var entry in HomeVisibleEntries) SetHomeChecked(entry, false);
+        _homeCheckAnchorId = null;
     }
 
     private LibraryEntry? FirstHomeChecked() => HomeVisibleEntries.FirstOrDefault(e => e.IsHomeChecked);

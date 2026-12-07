@@ -238,6 +238,7 @@ public sealed partial class HorizonClient(HttpClient http, string dataRoot)
         public int Id=>_process.Id;public bool HasExited=>_process.HasExited;
         public bool TryShowWindow()=>Launcher.Infrastructure.Processes.GameWindow.TryShow(_process);
         public async Task<int> WaitForExitAsync(CancellationToken ct=default){await _process.WaitForExitAsync(ct).ConfigureAwait(false);await _logs.ConfigureAwait(false);return _process.ExitCode;}
+        public bool TryRequestClose() => _process.CloseMainWindow();
         public void Kill(){if(!_process.HasExited)_process.Kill(true);}
         public void Dispose()=>_process.Dispose();
     }
