@@ -23,6 +23,7 @@ using Launcher.Domain.Java;
 using Launcher.Domain.Launch;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 internal static class Program
 {
@@ -77,7 +78,7 @@ internal static class Program
         var javaPath = Path.Combine(data, OperatingSystem.IsWindows() ? "java.exe" : "java"); File.WriteAllBytes(javaPath, [0]);
         AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var log = new BindingLog(); Logger.Sink = log;
-        var http = new OfflineHandler(); var launch = new TestLauncher(); var installFixture = new VersionInstallFixture(); var resourceFixture = new ResourceFixture(); var appearanceFixture=new AppearanceFixture();var workbenchFixture=new WorkbenchFixture();
+        var http = new OfflineHandler(); var launch = new TestLauncher(); var bypassLog = new CapturingLogger<MainViewModel>(); var installFixture = new VersionInstallFixture(); var resourceFixture = new ResourceFixture(); var appearanceFixture=new AppearanceFixture();var workbenchFixture=new WorkbenchFixture();
         var liveHorizon=args.Contains("--horizon-live");
         var registryScenario=args.FirstOrDefault(a=>a.StartsWith("--horizon-registry=",StringComparison.Ordinal));
         using var registryChecks=registryScenario is null ? null : new HorizonRegistryChecks(data,registryScenario.Split('=',2)[1]);
@@ -96,7 +97,10 @@ internal static class Program
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("MCLauncher-UI-Checks/0.2.0");
                 s.AddSingleton<Launcher.Application.Mods.IModrinthClient>(new Launcher.Infrastructure.Modrinth.ModrinthClient(client));
                 s.AddSingleton<Launcher.Application.Mods.IResourcePresentationClient>(new Launcher.Infrastructure.Meta.ResourcePresentationClient(client,Path.Combine(root,"live-cache")));
-            } }, enableHorizon: registryChecks is not null || liveHorizon ||
+            }
+            // 模组检查逃生口的回归要断言「跳过时写了一条带数量与类别的日志」，用能捕获输出的 ILogger 换掉默认实现。
+            if(args.Contains("--mod-check-bypass")) s.AddSingleton<ILogger<MainViewModel>>(bypassLog);
+            }, enableHorizon: registryChecks is not null || liveHorizon ||
                 args.Any(a => a is "--horizon" or "--gray" or "--navigation-fixes"));
         var clock = Stopwatch.StartNew();
         var model = services.GetRequiredService<MainViewModel>();
@@ -153,6 +157,7 @@ internal static class Program
             if(args.Contains("--multiplayer")){MultiplayerUiChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture);Check("联机页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} multiplayer UI checks passed");return 0;}
             if(args.Contains("--instance-icons")){InstanceIconUiChecks.Run(model,window,Pump,Check,Capture,root);Check("实例图标页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} instance icon checks passed");return 0;}
             if(args.Contains("--library-storage")){LibraryStorageUiChecks.Run(model,window,Pump,Check,Capture,root,resourceFixture);Check("目录存储页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} library storage UI checks passed");return 0;}
+            if(args.Contains("--mod-check-bypass")){ModCheckBypassUiChecks.Run(model,window,Pump,(name,okay)=>Check(name,okay),root,launch,bypassLog);Check("模组检查逃生口页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} mod check bypass checks passed");return 0;}
             if(args.Contains("--skin-preview")){SkinPreviewChecks.Run(root,Check,Pump);return 0;}
             if(args.Contains("--settings-sync")){SettingsSyncUiChecks.Run(model,window,Pump,Check,Capture,root);Check("设置同步与动效无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} settings sync checks passed");return 0;}
             if(args.Contains("--pack-upgrade")){ModpackUpgradeUiChecks.Run(model,window,Pump,Check,Capture,root);Check("整合包页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} pack upgrade checks passed");return 0;}

@@ -134,6 +134,8 @@
               </WrapPanel>
               <StackPanel IsVisible="{Binding ShowsLibraryDiscovery}" Spacing="10">
                 <TextBlock Text="{Binding LibraryDiscoveryHint}" TextWrapping="Wrap" />
+                <ProgressBar IsVisible="{Binding ExternalCopyActive}" Value="{Binding ExternalCopyPercent}" Maximum="100"
+                             AutomationProperties.Name="复制并校验进度" />
                 <ComboBox ItemsSource="{Binding LibraryCandidates}" SelectedItem="{Binding SelectedLibraryCandidate}" IsEnabled="{Binding !IsBusy}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate x:DataType="instances:GameLibraryCandidate">
@@ -144,12 +146,14 @@
                     </DataTemplate>
                   </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Text="要复制的版本与原运行目录（请先打开核对存档和模组）" Classes="muted" TextWrapping="Wrap" />
-                <ComboBox ItemsSource="{Binding ExternalVersions}" SelectedItem="{Binding ExternalVersion}" IsEnabled="{Binding !IsBusy}" />
-                <ComboBox ItemsSource="{Binding ExternalRuntimes}" SelectedItem="{Binding ExternalRuntime}" PlaceholderText="请选择原运行目录" IsEnabled="{Binding !IsBusy}" />
+                <StackPanel IsVisible="{Binding ShowsExternalRuntime}" Spacing="10">
+                  <TextBlock Text="要复制的版本与原运行目录（请先打开核对存档和模组）" Classes="muted" TextWrapping="Wrap" />
+                  <ComboBox ItemsSource="{Binding ExternalVersions}" SelectedItem="{Binding ExternalVersion}" IsEnabled="{Binding !IsBusy}" />
+                  <ComboBox ItemsSource="{Binding ExternalRuntimes}" SelectedItem="{Binding ExternalRuntime}" PlaceholderText="请选择原运行目录" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
                 <WrapPanel IsEnabled="{Binding !IsBusy}">
                   <Button Command="{Binding OpenExternalRuntimeCommand}" Content="打开原运行目录" Margin="0,0,8,8" />
-                  <Button Command="{Binding CopyExternalLibraryCommand}" Content="复制导入到空文件夹…" IsEnabled="{Binding CanCopyExternalLibrary}" Margin="0,0,8,8" />
+                  <Button Command="{Binding CopyExternalLibraryCommand}" Content="{Binding CopyExternalLibraryActionText}" IsEnabled="{Binding CanCopyExternalLibrary}" Margin="0,0,8,8" />
                   <Button Command="{Binding UseFoundLibraryCommand}" Content="切换方隅游戏库" IsEnabled="{Binding CanUseFoundLibrary}" Margin="0,0,8,8" />
                 </WrapPanel>
               </StackPanel>

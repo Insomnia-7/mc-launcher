@@ -4,6 +4,7 @@
 //   Core.Checks.exe --live     追加真实下载校验（用 .probe-cache 里的 1.21.4 版本 JSON）
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
@@ -38,12 +39,23 @@ if (OptimizationChecks.IsJavaFixture(args)) return OptimizationChecks.RunJavaFix
 if (ForgePauseChecks.IsInstaller(args)) return ForgePauseChecks.RunInstaller(args[3]);
 
 var failures = new List<string>();
+var skips = new List<string>();
 var passes = 0;
 
 void Check(string name, bool condition, string? detail = null)
 {
     if (condition) { passes++; Console.WriteLine($"  [ok]   {name}"); }
     else { failures.Add(detail is null ? name : $"{name} —— {detail}"); Console.WriteLine($"  [FAIL] {name}{(detail is null ? "" : " —— " + detail)}"); }
+}
+
+/// <summary>
+/// 本机环境（locale / ANSI 代码页 / 平台）决定这条用例的前提不成立时用：不算通过也不算失败，
+/// 只在末尾清单里列出原因。这样 CI 的 en-US 机器不会因为「ANSI 表示不了中文」把整个 job 判红。
+/// </summary>
+void Skip(string name, string reason)
+{
+    skips.Add($"{name} —— {reason}");
+    Console.WriteLine($"  [skip] {name} —— {reason}");
 }
 
 if (args.Length == 4 && args[0] == "--java-argfile")
@@ -71,6 +83,13 @@ if (args.Contains("--forge-pause"))
 {
     await ForgePauseChecks.RunAsync(Check);
     Console.WriteLine($"Forge pause: {passes} passed, {failures.Count} failed");
+    return failures.Count == 0 ? 0 : 1;
+}
+
+if (args.Contains("--loader-mirror"))
+{
+    await LoaderMirrorChecks.RunAsync(Check);
+    Console.WriteLine($"Loader mirror: {passes} passed, {failures.Count} failed");
     return failures.Count == 0 ? 0 : 1;
 }
 
@@ -108,6 +127,10 @@ if(args.Contains("--maintenance"))
 if(args.Contains("--library-storage"))
 {
     await LibraryStorageChecks.RunAsync(Check); Console.WriteLine($"Library storage: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;
+}
+if(args.Contains("--mod-check-bypass"))
+{
+    ModCheckBypassChecks.Run(Check); Console.WriteLine($"Mod check bypass: {passes} passed, {failures.Count} failed");return failures.Count==0?0:1;
 }
 if(args.Contains("--launcher-update"))
 {
@@ -244,12 +267,12 @@ Console.WriteLine("== 5. argfile 转义 ==");
 
 Console.WriteLine("== 5b. 启动参数直传还是 @argfile ==");
 {
-    static LaunchPlan Plan(string classPath) => new(
+    static LaunchPlan Plan(string classPath, string gameDir = @"D:\HBJ启动器\instances\26.3\.minecraft") => new(
         @"C:\Program Files\Microsoft\jdk-25\bin\java.exe",
         "net.minecraft.client.main.Main",
         ["-Xmx7G", "-cp", classPath],
-        ["--gameDir", @"D:\HBJ启动器\instances\26.3\.minecraft"],
-        @"D:\HBJ启动器\instances\26.3\.minecraft");
+        ["--gameDir", gameDir],
+        gameDir);
 
     var vanilla = Plan(string.Join(';', Enumerable.Range(0, 75).Select(i => $@"D:\HBJ启动器\libraries\org\example\lib{i}\1.0\lib{i}-1.0.jar")));
     var arguments = Launcher.Infrastructure.Processes.WinProcessLauncher.DirectArguments(vanilla);
@@ -268,10 +291,52 @@ Console.WriteLine("== 5b. 启动参数直传还是 @argfile ==");
     {
         // JVM 在 Windows 上按系统 ANSI 代码页读 @argfile。写成 UTF-8 时，classpath 里带中文的条目
         // 会变成乱码 → ClassNotFoundException: net.minecraft.client.main.Main。
-        var ansi = Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(vanilla.ToJvmArgFileContent());
-        Check("中文路径能按系统 ANSI 代码页写进 argfile", ansi is not null);
-        Check("argfile 字节就是 ANSI 编码，不是 UTF-8",
-            ansi is not null && Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(vanilla).SequenceEqual(ansi));
+        // 但「ANSI 能不能表示中文」取决于机器 locale：中文机 CP936 可以，CI 的 en-US CP1252 不行。
+        // 表示不了时产品按设计回退 UTF-8（WinProcessLauncher.ArgFileBytes），这是正确行为，不能判失败。
+        var ansiCodepage = CultureInfo.CurrentCulture.TextInfo.ANSICodePage;
+        var argumentFile = vanilla.ToJvmArgFileContent();
+        var ansi = Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(argumentFile);
+        if (ansi is null)
+        {
+            Skip("中文路径能按系统 ANSI 代码页写进 argfile",
+                $"本机 ANSI 代码页 {ansiCodepage} 表示不了中文路径，产品按设计回退 UTF-8（回退断言见下一条）。");
+            var fallback = Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(vanilla);
+            var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            Check("ANSI 表示不了中文时 argfile 回退 UTF-8，且字节能还原中文路径",
+                fallback.SequenceEqual(utf8.GetBytes(argumentFile)) &&
+                utf8.GetString(fallback) == argumentFile &&
+                fallback is not [0xEF, 0xBB, 0xBF, ..]);
+        }
+        else
+        {
+            Check("中文路径能按系统 ANSI 代码页写进 argfile", ansi.Length > 0);
+            Check("argfile 字节就是 ANSI 编码，不是 UTF-8",
+                Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(vanilla).SequenceEqual(ansi));
+        }
+
+        // 与 locale 无关的 ANSI 分支用例：café 的 é 在 CP1252 / CP936 都能表示。
+        // 用它证明「能编成 ANSI 时产品确实走 ANSI 分支」，不受本机能否表示中文影响。
+        var latin = Plan(string.Join(';', Enumerable.Range(0, 3).Select(i => $@"D:\Users\café\libraries\lib{i}.jar")),
+            @"D:\Users\café\instances\26.3\.minecraft");
+        var latinContent = latin.ToJvmArgFileContent();
+        var latinAnsi = Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(latinContent);
+        if (latinAnsi is null)
+            Skip("拉丁重音路径（café）走 ANSI 分支", $"本机 ANSI 代码页 {ansiCodepage} 连 é 都表示不了。");
+        else
+            Check("拉丁重音路径（café）走 ANSI 分支：字节等于 ANSI 且不同于 UTF-8",
+                Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(latin).SequenceEqual(latinAnsi) &&
+                !latinAnsi.SequenceEqual(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(latinContent)));
+
+        // 本机就地压一遍回退分支：emoji 在常见 ANSI 代码页（GBK / CP1252）都表示不了，
+        // 用来确认「编不出 ANSI → 回退 UTF-8」这条路上不会写出乱码，也不会被误判成失败。
+        var emoji = Plan(string.Join(';', Enumerable.Range(0, 3).Select(i => $@"D:\😀\libraries\lib{i}.jar")), @"D:\😀\instances");
+        var emojiContent = emoji.ToJvmArgFileContent();
+        if (Launcher.Infrastructure.Processes.ArgFileEncoding.TryEncodeAnsi(emojiContent) is not null)
+            Skip("emoji 回退用例", $"本机 ANSI 代码页 {ansiCodepage} 竟能表示 emoji（UTF-8 代码页），该用例不适用。");
+        else
+            Check("ANSI 表示不了 emoji 时 argfile 回退 UTF-8，不按 ANSI 写乱码",
+                Launcher.Infrastructure.Processes.WinProcessLauncher.ArgFileBytes(emoji)
+                    .SequenceEqual(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(emojiContent)));
     }
 }
 
@@ -1950,6 +2015,7 @@ InstanceLifecycleChecks.Run(Check);
 await HorizonManifestChecks.RunAsync(Check);
 await ArgumentArrayChecks.RunAsync(Check);
 ModMetadataChecks.Run(Check);
+ModCompatibilityForgeChecks.Run(Check);
 RuntimeModChecks.Run(Check);
 await AssetIndexIdentityChecks.RunAsync(Check);
 await OptimizationChecks.RunAsync(Check);
@@ -2079,10 +2145,20 @@ await SettingsSyncChecks.RunAsync(Check);
 if (failures.Count == 0)
 {
     Console.WriteLine($"[ok] 全部 {passes} 项检查通过");
+    if (skips.Count > 0)
+    {
+        Console.WriteLine($"[skip] {skips.Count} 项按本机环境跳过（不是失败）：");
+        foreach (var s in skips) Console.WriteLine("  - " + s);
+    }
     return 0;
 }
 Console.Error.WriteLine($"[FAIL] {failures.Count} 项失败：");
 foreach (var f in failures) Console.Error.WriteLine("  - " + f);
+if (skips.Count > 0)
+{
+    Console.Error.WriteLine($"[skip] 另有 {skips.Count} 项按本机环境跳过（不是失败）：");
+    foreach (var s in skips) Console.Error.WriteLine("  - " + s);
+}
 return 1;
 
 static string? FindRepoRoot()

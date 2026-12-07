@@ -98,7 +98,9 @@ internal static class LauncherServices
         services.AddSingleton<INeoForgeInstaller>(sp => new NeoForgeInstallerRunner(
             sp.GetRequiredService<IDownloader>(),
             sp.GetRequiredService<IJavaLocator>(),
-            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>())));
+            installerDownloader: new HttpDownloader(sp.GetRequiredService<HttpClient>()),
+            // 官方源不可达、退回「已验证镜像安装器」时记一条 warn，便于事后审计。
+            warn: message => Log.Warning("{LoaderMirrorInstaller}", message)));
         services.AddSingleton<IModpackSourceFactory>(sp =>
             new ZipModpackSourceFactory(sp.GetRequiredService<ICurseForgeClient>()));
         services.AddSingleton<ModpackInstaller>(sp => new ModpackInstaller(

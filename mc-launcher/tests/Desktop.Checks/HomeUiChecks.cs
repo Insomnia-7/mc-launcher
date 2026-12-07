@@ -295,7 +295,7 @@ internal static class HomeUiChecks
         // ── 启动状态机四态 ──────────────────────────────────────────────────
         var gate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var previousGate=model.BeforeLaunchChecks;
-        model.BeforeLaunchChecks=async (_,_)=>{await gate.Task;return true;};
+        model.BeforeLaunchChecks=async (_,_,_)=>{await gate.Task;return true;};
         var process=new ControllableProcess();
         launcher.NextProcess=process;
         var launching=model.QuickLaunchEntryCommand.ExecuteAsync(first);

@@ -474,7 +474,35 @@ public sealed partial class MainViewModel
         var path=await PlatformUi.SaveFileAsync("导出已脱敏诊断包","Zip 诊断包|*.zip","方隅-诊断.zip");if(path is null)return;
         await ExperienceActionAsync(async ct=>{await DiagnosticBundle.ExportAsync(path,GameRoot,instance.InstanceId,DiagnosisText+"\n"+string.Join("\n\n",InspectionIssues.Select(i=>i.Title+"\n依据："+i.Evidence+"\n建议："+i.Advice)),ct);ExperienceHint="已导出日志尾部与模组列表，未包含账号文件，敏感令牌已脱敏。";});
     }
+
+    /// <summary>
+    /// 上次运行留下的异常标记：只提示，不自动导出。用户点「导出脱敏诊断包」才会写文件。
+    /// </summary>
+    internal void PromptForPreviousCrash()
+    {
+        var directory = AppPaths.DataDirectory;
+        if (CrashDiagnostic.Read(directory) is not { } diagnostic) return;
+        AskConfirm("上次运行出现异常", "可以将这次异常摘要导出到本机。诊断包仅包含事件、时间和错误码。",
+            diagnostic.Describe(), "导出脱敏诊断包", () => _ = ExportCrashDiagnosticAsync(diagnostic));
+        CrashDiagnostic.Acknowledge(directory, diagnostic);
+    }
+
+    private async Task ExportCrashDiagnosticAsync(CrashDiagnostic diagnostic)
+    {
+        try
+        {
+            var path = await PlatformUi.SaveFileAsync("导出脱敏诊断包", "Zip 诊断包|*.zip", "方隅-异常诊断.zip");
+            if (path is null) return;
+            await DiagnosticBundle.ExportCrashAsync(path, diagnostic, BuildInfo.Version);
+            StatusText = "已导出脱敏诊断包。";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = "无法导出脱敏诊断包：" + ErrorText.Describe(ex);
+        }
+    }
     private async Task<DurableTaskRecord?> QueueExperienceTaskAsync(DurableTaskRequest request)
+
     {
         if(ExperienceBusy){ExperienceHint="请等待实例管理完成。";return null;}
         if (request.Kind is not ("world-backup" or "world-restore" or "repair") && !RefreshGameRootHealth())

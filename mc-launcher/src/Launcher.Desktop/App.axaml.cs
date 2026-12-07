@@ -59,7 +59,11 @@ public sealed partial class App : Avalonia.Application
                 // Java scans and update checks stay behind the completed entrance animation.
                 if(Environment.GetEnvironmentVariable("FANGYU_SMOKE_TEST")=="1")
                     DispatcherTimer.RunOnce(()=>desktop.Shutdown(),TimeSpan.FromSeconds(2));
-                else model.StartBackgroundWork(checkUpdates: true, refreshSkin: !preparedBehindLogo);
+                else
+                {
+                    model.PromptForPreviousCrash();
+                    model.StartBackgroundWork(checkUpdates: true, refreshSkin: !preparedBehindLogo);
+                }
                 if (!preparedBehindLogo) await model.LoadAppearanceWallpaperAsync();
             }, DispatcherPriority.Background);
             desktop.Exit += (_, _) =>
@@ -73,7 +77,11 @@ public sealed partial class App : Avalonia.Application
                 _mutex?.Dispose();
                 PlatformUi.Window = null;
             };
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Fatal(e.ExceptionObject as Exception, "未处理异常");
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                Program.RecordUnhandledException(e.ExceptionObject as Exception);
+                Log.Fatal(e.ExceptionObject as Exception, "未处理异常");
+            };
             preparedBehindLogo = StartupLogoWindow.BeforeMainWindow(desktop,window);
         }
         base.OnFrameworkInitializationCompleted();

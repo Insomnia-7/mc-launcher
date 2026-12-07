@@ -1,4 +1,4 @@
-name: Release
+name: Legacy WPF Release
 
 # 触发：push 一个 v* tag（例如 v0.3.0），或者手工重跑一个「已经存在」的 tag。
 # 流水线：发布主程序（WPF）+ 更新器 → 生成 update.json → 传成 GitHub Release 资产。
@@ -58,6 +58,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "$env:RAW_TAG".Trim()
+          if ($tag -notmatch '^v[0-9]') { throw '旧 WPF 发布仅接受 v 开头的版本标签。桌面版请用 Desktop Release。' }
           if ([string]::IsNullOrWhiteSpace($tag)) {
             Write-Host '::error::没有可发布的 tag（tag 触发或 workflow_dispatch 的 tag 输入都为空）'
             exit 1
@@ -275,6 +276,7 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+          make_latest: false
           fail_on_unmatched_files: true
           files: |
             out/**
