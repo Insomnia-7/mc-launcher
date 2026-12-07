@@ -14,6 +14,7 @@ public interface IGameProcess : IDisposable
     int Id { get; }
     bool HasExited { get; }
     Task<int> WaitForExitAsync(CancellationToken ct = default);
+    bool TryRequestClose() => false;
     void Kill();
     bool TryShowWindow() => false;
 }

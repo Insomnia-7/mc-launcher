@@ -22,12 +22,21 @@ internal static class HomeUiChecks
     {
         private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool ShowWindow { get; set; }
+        public bool CanCloseNormally { get; set; }
+        public bool CloseRequested { get; private set; }
         public int Id => 4242;
         public bool HasExited { get; private set; }
         /// <summary>「停止」命令是否真的杀到了这个进程。</summary>
         public bool Killed { get; private set; }
         public Task<int> WaitForExitAsync(CancellationToken ct = default) => _exit.Task;
         public bool TryShowWindow() => ShowWindow;
+        public bool TryRequestClose()
+        {
+            CloseRequested = true;
+            if (!CanCloseNormally) return false;
+            Exit();
+            return true;
+        }
         public void Kill() { Killed = true; Exit(0); }
         public void Dispose() { }
         public void Exit(int code = 0) { HasExited = true; _exit.TrySetResult(code); }
@@ -194,6 +203,10 @@ internal static class HomeUiChecks
         check("批量操作条提供六项操作且停用如实禁用",
             new[]{"HomeBatchLaunch","HomeBatchDisable","HomeBatchGroup","HomeBatchExport","HomeBatchDelete","HomeBatchClear"}.All(n=>Find<Button>(n) is not null) &&
             !Find<Button>("HomeBatchDisable").IsEffectivelyEnabled && Find<Button>("HomeBatchDelete").Command==model.HomeBatchDeleteCommand);
+        model.ToggleHomeCheckAllCommand.Execute(null);pump(80);
+        check("部分勾选时表头可以选中当前所有行",model.HomeAllChecked && second.IsHomeChecked);
+        model.ToggleHomeCheckAllCommand.Execute(null);pump(80);
+        check("已全选时表头取消当前行的勾选",!model.HomeHasChecked && !model.HomeAllChecked);
         FocusHome();Press(Key.A,RawInputModifiers.Control,PhysicalKey.A);
         check("Ctrl A 全选当前列表",model.HomeCheckedCount==model.HomeVisibleEntries.Count && model.HomeAllChecked && Find<Button>("HomeCheckAll").Classes.Contains("checked"));
         Press(Key.Escape,RawInputModifiers.None,PhysicalKey.Escape);
@@ -317,11 +330,15 @@ internal static class HomeUiChecks
             Find<Button>("HomeStopButton").Classes.Contains("stop") &&
             Find<Button>("HomeStopButton").TranslatePoint(default,window)!.Value.X>
                 Find<Button>("HomeLaunchButton").TranslatePoint(default,window)!.Value.X);
-        model.StopGameCommand.Execute(null);
+        Wait(model.StopGameCommand.ExecuteAsync(null));
+        check("无法正常关闭时先确认强制结束",process.CloseRequested && !process.Killed && model.IsConfirmOpen && model.ConfirmIsDanger);
+        model.ConfirmCancelCommand.Execute(null);
+        check("取消强制结束后游戏仍在运行",!process.Killed && model.IsInstanceRunning(first.Instance));
+        process.CanCloseNormally = true;
+        Wait(model.StopGameCommand.ExecuteAsync(null));
         PumpUntil(()=>model.HomeLaunchState=="idle");
-        check("停止命令真的杀进程并靠 RunningGamesChanged 回到待机",process.Killed && model.HomeLaunchState=="idle" && !model.CanStopGame &&
+        check("正常退出不强杀并回到待机",!process.Killed && model.HomeLaunchState=="idle" && !model.CanStopGame &&
             !Find<Button>("HomeStopButton").IsVisible && !model.IsInstanceRunning(first.Instance));
-        process.Exit(0);
         PumpUntil(()=>model.HomeLaunchState=="idle");
         Wait(launching);
         check("进程退出后回到待机且运行标记清除",model.HomeLaunchState=="idle" && !model.IsInstanceRunning(first.Instance) && !Live(firstId).IsHomeRunning &&

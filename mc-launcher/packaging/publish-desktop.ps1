@@ -4,6 +4,7 @@ param(
     [string] $Dotnet = 'dotnet',
     [string] $OutputDirectory = '',
     [string[]] $RestoreSources = @(),
+    [string] $Version = '',
     [switch] $Lean,
     [switch] $Compress,
     [string] $CurseForgeApiKeyFile = ''
@@ -20,6 +21,7 @@ $publishArguments = @('publish', $project, '-c', 'Release', '-r', 'win-x64',
     '--self-contained', 'true', "-p:PublishProfile=$profile",
     '-p:DebugType=none', '-p:DebugSymbols=false',
     '-p:CopyOutputSymbolsToPublishDirectory=false', '-p:CopyDebugSymbolFilesFromPackages=false', '-o', $staging)
+if ($Version) { $publishArguments += "-p:Version=$Version" }
 if ($Compress) { $publishArguments += '-p:EnableCompressionInSingleFile=true' }
 if ($CurseForgeApiKeyFile) {
     if (!(Test-Path -LiteralPath $CurseForgeApiKeyFile -PathType Leaf)) { throw 'CurseForge build credential file is missing.' }

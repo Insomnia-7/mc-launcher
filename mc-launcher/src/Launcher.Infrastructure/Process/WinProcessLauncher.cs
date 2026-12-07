@@ -232,6 +232,7 @@ public sealed class WinProcessLauncher(IJavaLocator? javaLocator = null) : IProc
         public int Id => _process.Id;
         public bool HasExited => _process.HasExited;
         public bool TryShowWindow()=>GameWindow.TryShow(_process);
+        public bool TryRequestClose() => _process.CloseMainWindow();
 
         private void Write(string? line)
         {

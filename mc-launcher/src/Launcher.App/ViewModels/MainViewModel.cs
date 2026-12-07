@@ -1317,27 +1317,61 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// 停止当前选中实例的游戏进程。只发 Kill 信号：状态机仍由 WatchStartupAsync 的 finally
-    /// （_running 清理 + RunningGamesChanged）回到待机，这里不自己改任何状态。
-    /// </summary>
     [RelayCommand]
-    private void StopGame()
+    private async Task StopGameAsync()
     {
         if (SelectedInstance is not { } instance) return;
         IGameProcess? process;
         lock (_running) _runningProcesses.TryGetValue(instance.InstanceId, out process);
         if (process is null) return;
+
+        bool IsSameGameRunning()
+        {
+            lock (_running)
+            {
+                return _runningProcesses.TryGetValue(instance.InstanceId, out var current)
+                    && ReferenceEquals(current, process) && !process.HasExited;
+            }
+        }
+
         try
         {
-            process.Kill();
-            StatusText = $"正在停止「{instance.DisplayName}」…";
+            if (!IsSameGameRunning()) return;
+            if (process.TryRequestClose())
+            {
+                StatusText = $"已请求「{instance.DisplayName}」正常退出，正在等待保存…";
+                var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+                while (IsSameGameRunning() && DateTimeOffset.UtcNow < deadline)
+                    await Task.Delay(200);
+            }
+
+            if (!IsSameGameRunning() || IsConfirmOpen) return;
+            AskConfirm("强制结束游戏？", $"「{instance.DisplayName}」尚未退出。",
+                "强制结束可能丢失尚未保存的游戏进度。你也可以取消并回到游戏内保存退出。",
+                "强制结束", () =>
+                {
+                    try
+                    {
+                        if (!IsSameGameRunning()) return;
+                        process.Kill();
+                        StatusText = $"正在强制结束「{instance.DisplayName}」…";
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+                    {
+                        ReportStopGameFailure(ex);
+                    }
+                }, danger: true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
-            _logger.LogWarning(ex, "停止游戏进程失败");
-            StatusText = "停止游戏失败：" + ErrorText.Describe(ex);
+            ReportStopGameFailure(ex);
         }
+    }
+
+    private void ReportStopGameFailure(Exception exception)
+    {
+        _logger.LogWarning(exception, "停止游戏进程失败");
+        StatusText = "停止游戏失败：" + ErrorText.Describe(exception);
     }
 
     private Launcher.Domain.Launch.ServerAddress? _launchServer;
