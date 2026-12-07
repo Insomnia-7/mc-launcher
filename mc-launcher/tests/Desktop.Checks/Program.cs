@@ -69,7 +69,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(data, "appearance.json"), args.Contains("--unknown-theme") ? """{"themeId":"missing-historical-preset","motionMode":"off"}""" : args.Contains("--legacy-theme")
             ? """{"themeId":"custom","customTheme":{"schema":1,"name":"旧彩色主题","colors":{"BgBrush":"#FF0000"}},"wallpaperOpacity":0.35,"motionMode":"off"}"""
             : """{"themeId":"glacier","motionMode":"off"}""");
-        foreach (var id in args.Contains("--empty") ? [] : (args.Contains("--home") || args.Contains("--navigation-fixes") || args.Contains("--redesign") || args.Contains("--workbench")) ? Enumerable.Range(1,12).Select(i=>$"1.21.{i}").ToArray() : new[] { "1.21", "1.21.4", "26.3" })
+        foreach (var id in args.Contains("--empty") ? [] : (args.Contains("--home") || args.Contains("--palette") || args.Contains("--navigation-fixes") || args.Contains("--redesign") || args.Contains("--workbench")) ? Enumerable.Range(1,12).Select(i=>$"1.21.{i}").ToArray() : new[] { "1.21", "1.21.4", "26.3" })
         {
             var directory = Path.Combine(game, "versions", id); Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, id + ".json"), JsonSerializer.Serialize(new { id, type = "release", mainClass = "net.minecraft.client.main.Main", arguments = new { jvm = new[] { "-cp", "${classpath}" }, game = new[] { "--username", "${auth_player_name}" } }, libraries = Array.Empty<object>(), javaVersion = new { majorVersion = 21 } }));
@@ -107,7 +107,7 @@ internal static class Program
         var window = new MainWindow { DataContext = model, Width = 1180, Height = 800 }; PlatformUi.Window = window;
         window.Show(); Pump(120);
         // Existing business suites retain their library fixtures; the home suite verifies the new default.
-        if (!args.Contains("--home") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }
+        if (!args.Contains("--home") && !args.Contains("--palette") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }
         var readyMs = clock.Elapsed.TotalMilliseconds;
         var passed = 0;
         void Check(string name, bool condition) { if (!condition) throw new InvalidOperationException(name); passed++; Console.WriteLine("PASS " + name); }
@@ -121,6 +121,9 @@ internal static class Program
         }
         void Click(Control control)
         {
+            // 底部状态栏常驻后内容区变矮：先滚进可视区再按坐标点击，和真实操作一致。
+            control.BringIntoView();
+            Pump(60); window.UpdateLayout();
             var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window) ?? throw new InvalidOperationException("Control is detached");
             window.MouseMove(point); window.MouseDown(point, MouseButton.Left); Pump(25); window.MouseUp(point, MouseButton.Left); Pump(120);
         }
@@ -146,6 +149,7 @@ internal static class Program
             if(args.Contains("--showcase-disabled")||args.Contains("--showcase-invalid")){ShowcaseChecks.Disabled(model,window,Pump,Check);Check("正常模式无开发绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} showcase gate checks passed");return 0;}
             if(args.Contains("--showcase")){ShowcaseChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture,Click,()=>http.Requests);Check("开发预览无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} showcase checks passed");return 0;}
             if(args.Contains("--components")){ComponentChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),Pump,Check,Capture);Check("全局组件无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} component checks passed");return 0;}
+            if(args.Contains("--palette")){CommandPaletteChecks.Run(model,window,Pump,Check,Capture,root);Check("命令面板无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} command palette checks passed");return 0;}
             if(args.Contains("--home")){HomeUiChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture,Click,()=>http.Requests,root);Check("首页无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} home checks passed");return 0;}
             if(args.Contains("--page-motion")){PageMotionChecks.Run(model,window,Pump,Check,()=>http.Requests);Check("页面动效无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} page motion checks passed");return 0;}
             if(args.Contains("--sidebar")){SidebarUiChecks.Run(model,window,Pump,Check,Capture,Click,data);Check("侧边栏无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} sidebar checks passed");return 0;}
@@ -209,11 +213,16 @@ internal static class Program
             Check("外观提供深浅双主题", model.ThemeChoices.Count==2 && model.ThemeChoices.Select(t=>t.Id).SequenceEqual(new[]{"aurora","glacier"}));
             Check("双主题均含非灰阶强调色", model.ThemeChoices.Select(t=>Color.Parse(t.Definition.Colors["AccentBrush"])).All(c=>c.R!=c.G || c.G!=c.B));
             Check("首页构造不联网", http.Requests == 0);
-            // 底栏精简：默认「就绪」不占位，右下角 JAVA EDITION 已移除
-            Check("默认状态不显示底部状态行", !model.HasStatusText);
+            // 底部状态栏常驻：实例数 / 已选 / 排序 / Ctrl K + 键位提示；旧的「就绪」状态行与 JAVA EDITION 不再出现
             var statusBar = window.GetVisualDescendants().OfType<Border>().First(b => b.Name == "StatusBar");
+            Check("底部状态栏常驻显示", statusBar.IsEffectivelyVisible);
+            Check("状态栏汇总包含实例数、已选、排序与 Ctrl K", statusBar.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "StatusBarSummary").Inlines.Count == 6);
+            Check("状态栏不再显示键位提示", !statusBar.GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("kbd")));
             Check("底栏不再显示 JAVA EDITION", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "JAVA EDITION"));
-            Check("底栏状态行默认隐藏", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText && t.IsEffectivelyVisible));
+            Check("底栏不再显示旧状态行", !statusBar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == model.StatusText));
+            // 侧栏分组标题：启动 / 联机 / 内容 / 系统
+            var navGroups = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("nav-group")).ToArray();
+            Check("侧栏提供四个分组标题", navGroups.Select(t => t.Text).SequenceEqual(new[] { "启动", "内容", "联机", "系统" }) && navGroups.All(t => t.IsEffectivelyVisible));
             Check("新版界面不依赖 WPF 程序集", !typeof(MainWindow).Assembly.GetReferencedAssemblies().Any(a=>a.Name is "PresentationCore" or "PresentationFramework" or "WindowsBase"));
             Check("缺少安全存储时不降级明文令牌", !PlatformUi.CanStoreSecrets(null));
             Check("首页启动按钮连接共用业务命令", Find<Button>("LaunchButton").Command == model.LaunchCommand);

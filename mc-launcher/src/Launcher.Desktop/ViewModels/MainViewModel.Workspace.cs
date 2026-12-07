@@ -142,6 +142,7 @@ public sealed partial class MainViewModel
                 if(SelectedInstance is {} instance){var preferences=PreferencesFor(instance.InstanceId);GameDisplayName=preferences.Name;GameGroupName=preferences.Group;}
                 WorkspaceHint="";InspectionIssues.Clear();DiagnosisText="";ShowsNetworkFix=false;
                 if(IsDetailOpen)ReloadExperienceLists();
+                if(IsResourcePacksDetailTab)RefreshResourcePacks();
                 NotifySelectedGame();
             }
         };
@@ -154,7 +155,7 @@ public sealed partial class MainViewModel
     }
     private void NotifySelectedGame()
     {
-        foreach(var property in new[]{nameof(ShellPageTitle),nameof(SelectedGameName),nameof(SelectedGameMeta),nameof(SelectedGameStatus),nameof(SelectedGameCover),nameof(SelectedGameCoverStretch),nameof(HasGameCover),nameof(WorldDisplayName),nameof(HasWorldDisplayName)})OnPropertyChanged(property);
+        foreach(var property in new[]{nameof(ShellPageTitle),nameof(SelectedGameName),nameof(SelectedGameMeta),nameof(SelectedGameStatus),nameof(SelectedGameCover),nameof(SelectedGameCoverStretch),nameof(HasGameCover),nameof(WorldDisplayName),nameof(HasWorldDisplayName),nameof(DetailVersionBadge),nameof(DetailLoaderBadge),nameof(DetailIconKind)})OnPropertyChanged(property);
     }
     private void QueueLibraryRefresh()
     {
@@ -242,7 +243,8 @@ public sealed partial class MainViewModel
     partial void OnDetailTabChanged(int value)
     {
         if(value == 2 && _experienceInitialized) _ = RefreshWorldsAsync();
-        foreach(var property in new[]{nameof(IsOverviewTab),nameof(IsModsDetailTab),nameof(IsBackupsDetailTab),nameof(IsSettingsDetailTab),nameof(IsDiagnosticsDetailTab)})OnPropertyChanged(property);
+        if(value == 6) RefreshResourcePacks();
+        foreach(var property in new[]{nameof(IsOverviewTab),nameof(IsModsDetailTab),nameof(IsBackupsDetailTab),nameof(IsSettingsDetailTab),nameof(IsDiagnosticsDetailTab),nameof(IsResourcePacksDetailTab)})OnPropertyChanged(property);
     }
     [RelayCommand] private void SetLibraryLayout(string? layout)=>LibraryCompact=layout=="list";
     [RelayCommand] private void FavoriteGame(LibraryEntry? entry)
@@ -258,7 +260,7 @@ public sealed partial class MainViewModel
         var preferences=PreferencesFor(SelectedInstance.InstanceId);GameDisplayName=preferences.Name;GameGroupName=preferences.Group;
         ReloadExperienceLists();NotifySelectedGame();
     }
-    [RelayCommand] private void SelectDetailTab(string? value){if(int.TryParse(value,out var index)&&index is >=0 and <=5)DetailTab=index;}
+    [RelayCommand] private void SelectDetailTab(string? value){if(int.TryParse(value,out var index)&&index is >=0 and <=6)DetailTab=index;}
     [RelayCommand] private void SaveGamePresentation()
     {
         if(SelectedInstance is not {} instance)return;

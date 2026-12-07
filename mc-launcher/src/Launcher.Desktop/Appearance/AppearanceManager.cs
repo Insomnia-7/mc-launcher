@@ -59,8 +59,12 @@ public sealed class AppearanceManager : IDisposable
         IsEffectiveLight = light;
 
         SetBrush("PressedBrush", Color.Parse(light ? "#E1E4EB" : "#303642"), duration);
-        SetBrush("BorderSubtleBrush", Color.Parse(light ? "#ECEEF2" : "#22262E"), duration);
-        SetBrush("DividerBrush", Color.Parse(light ? "#DDE0E8" : "#2E333E"), duration);
+        SetBrush("BorderSubtleBrush", Color.Parse(light ? "#E8EAF0" : "#22262E"), duration);
+        SetBrush("DividerBrush", Color.Parse(light ? "#DDE1E9" : "#2E333E"), duration);
+        // 强调色的半透明变体：侧栏选中 pill 用 10% 底 + 28% 描边（盖在导航项 hover 灰底之上）。
+        var accentBase = Color.Parse(colors["AccentBrush"]);
+        SetBrush("AccentSoftBrush", Color.FromArgb(0x1A, accentBase.R, accentBase.G, accentBase.B), duration);
+        SetBrush("AccentLineBrush", Color.FromArgb(0x47, accentBase.R, accentBase.G, accentBase.B), duration);
         SetBrush("DisabledTextBrush", Color.Parse(light ? "#9CA3AF" : "#5B6170"), duration);
         SetBrush("NavSelectedBrush", Color.Parse(colors["SelectedBrush"]), duration);
         SetBrush("NavAccentBrush", Color.Parse(colors["AccentBrush"]), duration);

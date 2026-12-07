@@ -57,6 +57,12 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>正在运行的版本（versionId → pid）。同一个版本不允许同时开两份：日志、natives 会互相踩。</summary>
     private readonly Dictionary<string, int> _running = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 运行中的游戏进程句柄（instanceId → IGameProcess），与 <see cref="_running"/> 用同一把锁保护。
+    /// 只为「停止」按钮保留：状态机仍然只认 _running / RunningGamesChanged，这里不改任何启动或退出行为。
+    /// </summary>
+    private readonly Dictionary<string, IGameProcess> _runningProcesses = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>当前耗时命令的取消源。只在「真正干活」期间存在，命令返回前一定清掉，别让它活过命令生命周期。</summary>
     private CancellationTokenSource? _runningCts;
 
@@ -598,6 +604,7 @@ public sealed partial class MainViewModel : ObservableObject
         DeleteInstanceCommand.NotifyCanExecuteChanged();
         ExportInstanceCommand.NotifyCanExecuteChanged();
         CheckModUpdatesCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanStopGame));
         _ = RefreshModsAsync();
     }
 
@@ -1300,6 +1307,39 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>取走一次「跳过模组检查」放行条；没有申请过就返回 false（默认仍然拦截）。</summary>
     private bool ConsumeModCheckBypass() => _modCheckBypass.Consume();
 
+    /// <summary>当前选中实例是否有我们手里握着句柄的运行中进程（「停止」按钮的可见性）。</summary>
+    public bool CanStopGame
+    {
+        get
+        {
+            if (SelectedInstance is not { } instance) return false;
+            lock (_running) return _runningProcesses.ContainsKey(instance.InstanceId);
+        }
+    }
+
+    /// <summary>
+    /// 停止当前选中实例的游戏进程。只发 Kill 信号：状态机仍由 WatchStartupAsync 的 finally
+    /// （_running 清理 + RunningGamesChanged）回到待机，这里不自己改任何状态。
+    /// </summary>
+    [RelayCommand]
+    private void StopGame()
+    {
+        if (SelectedInstance is not { } instance) return;
+        IGameProcess? process;
+        lock (_running) _runningProcesses.TryGetValue(instance.InstanceId, out process);
+        if (process is null) return;
+        try
+        {
+            process.Kill();
+            StatusText = $"正在停止「{instance.DisplayName}」…";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            _logger.LogWarning(ex, "停止游戏进程失败");
+            StatusText = "停止游戏失败：" + ErrorText.Describe(ex);
+        }
+    }
+
     private Launcher.Domain.Launch.ServerAddress? _launchServer;
     public async Task LaunchIntoServerAsync(Launcher.Domain.Launch.ServerAddress address)
     {
@@ -1455,8 +1495,13 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = $"正在启动游戏（pid {process.Id}）· Java {java.MajorVersion} · 日志 {logPath}";
             _logger.LogInformation("启动 {Version}，pid={Pid}，java={Java}", version.Id, process.Id, java.ExecutablePath);
 
-            lock (_running) _running[version.Id] = process.Id;
+            lock (_running)
+            {
+                _running[version.Id] = process.Id;
+                _runningProcesses[instance.InstanceId] = process;
+            }
             GameStarted?.Invoke(instance.InstanceId);
+            OnPropertyChanged(nameof(CanStopGame));
 
             processStarted=true;
             _ = WatchStartupAsync(process, logPath, version.Id, GameRoot, instance.InstanceId);
@@ -1521,8 +1566,10 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 if (_running.TryGetValue(versionId, out var pid) && pid == process.Id)
                     _running.Remove(versionId);
+                if (_runningProcesses.TryGetValue(instanceId, out var running) && ReferenceEquals(running, process))
+                    _runningProcesses.Remove(instanceId);
             }
-            await PlatformUi.RunOnUiAsync(()=>SetGameStarting(instanceId,false));
+            await PlatformUi.RunOnUiAsync(()=>{SetGameStarting(instanceId,false);OnPropertyChanged(nameof(CanStopGame));});
             RunningGamesChanged?.Invoke();
             try { if(process.HasExited)GameExited?.Invoke(gameRoot,instanceId); } catch(Exception ex) { _logger.LogWarning(ex,"退出后刷新游戏设置未完成"); }
             process.Dispose();

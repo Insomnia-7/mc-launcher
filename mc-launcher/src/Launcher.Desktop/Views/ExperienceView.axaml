@@ -1,4 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:icons="using:Launcher.Desktop.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:DataType="vm:MainViewModel" x:Class="Launcher.Desktop.Views.ExperienceView" xmlns:vm="using:Launcher.App.ViewModels" xmlns:conv="using:Avalonia.Data.Converters" xmlns:versions="using:Launcher.Domain.Versions" xmlns:accounts="using:Launcher.Application.Accounts" xmlns:experience="using:Launcher.Application.Experience">
+  <UserControl.Styles>
+    <Style Selector="icons|StatusDot"><Setter Property="OkBrush" Value="{DynamicResource SuccessBrush}"/><Setter Property="WarnBrush" Value="{DynamicResource WarnBrush}"/><Setter Property="BadBrush" Value="{DynamicResource DangerBrush}"/></Style>
+    <!-- 状态筛选胶囊：与首页命令条同一套尺寸，激活态走强调色。 -->
+    <Style Selector="Button.chip"><Setter Property="Height" Value="28"/><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="11,0"/><Setter Property="CornerRadius" Value="14"/><Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="{DynamicResource PanelBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="RenderTransform" Value="none"/></Style>
+    <Style Selector="Button.chip:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
+    <Style Selector="Button.chip.active"><Setter Property="Background" Value="{DynamicResource AccentFillBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentFillBrush}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.chip.active /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource AccentFillBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentFillBrush}"/></Style>
+    <Style Selector="Button.chip.active:pointerover /template/ Border#Surface"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}"/></Style>
+    <Style Selector="Border.task-badge"><Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="Padding" Value="8,4"/></Style>
+    <!-- 等宽数字：百分比与计数不抖动。 -->
+    <Style Selector="TextBlock.num"><Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Courier New, monospace"/><Setter Property="FontSize" Value="13"/></Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="20">
     <Grid ColumnDefinitions="*,Auto">
       <StackPanel Spacing="6">
@@ -83,7 +95,7 @@
         <icons:ActivityProgressBar IsVisible="{Binding WardrobeBusy}" IsIndeterminate="True" Height="3" />
       </StackPanel>
     </ScrollViewer>
-    <Grid RowDefinitions="Auto,*" RowSpacing="20" Grid.Row="1" IsVisible="{Binding IsToolsTab}">
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsToolsTab}">
       <StackPanel Spacing="12">
         <TextBlock Text="暂停保留断点；恢复沿用安装参数。取消会清理未完成文件。关闭程序时会保存正在运行的任务。" Classes="muted" TextWrapping="Wrap" />
         <WrapPanel>
@@ -91,48 +103,117 @@
           <Button Classes="nav" Classes.active="{Binding ShowsTaskHistory}" Command="{Binding ShowTaskHistoryCommand}" Content="历史记录" Margin="0,0,8,4" />
           <Button Classes="quiet" Command="{Binding ClearTaskHistoryCommand}" Content="清空已完成与已取消记录" IsVisible="{Binding ShowsTaskHistory}" />
         </WrapPanel>
+
+        <!-- 顶部聚合条：任务链路只上报百分比，所以只给「运行中数量 + 平均百分比」，速度与剩余时间留空。 -->
+        <Border x:Name="TaskAggregateBar" Classes="card" Padding="16">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+              <TextBlock Text="总进度" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding TaskAggregatePercentText}" FontWeight="SemiBold" Classes="num" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="3" Text="速度" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="4" Text="{Binding TaskAggregateSpeedText}" Classes="muted num" VerticalAlignment="Center" />
+              <Border Grid.Column="5" Classes="task-badge" VerticalAlignment="Center">
+                <TextBlock Text="{Binding TaskAggregateRunText}" FontSize="12" />
+              </Border>
+            </Grid>
+            <ProgressBar Value="{Binding TaskAggregatePercent}" Maximum="100" Height="6" />
+            <TextBlock Text="{Binding TaskAggregateNote}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <!-- 状态筛选：叠在「进行中 / 历史记录」两档之上，默认「全部」时行为与旧版一致。 -->
+        <ItemsControl x:Name="TaskFilterChipList" ItemsSource="{Binding TaskFilterChips}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TaskFilterChip">
+              <Button Classes="chip" Classes.active="{Binding IsActive}" Content="{Binding Label}" Margin="0,0,6,6" AutomationProperties.Name="{Binding Label}"
+                      Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SetTaskFilterCommand}" CommandParameter="{Binding Key}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 镜像源入口与「单任务内并发」：与网络页 / 设置页是同一个值。 -->
+        <Border x:Name="TaskDownloadOptions" Classes="card" Padding="16">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="2">
+                <TextBlock Text="镜像源" FontWeight="SemiBold" />
+                <TextBlock Text="游戏本体与依赖的下载来源；与网络页、设置页是同一个设置。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                <Button Classes="nav" Classes.active="{Binding Download.IsOfficialSource}" Command="{Binding Download.UseDownloadSourceCommand}" CommandParameter="official" Content="官方" Margin="0,0,6,0" AutomationProperties.Name="官方源" />
+                <Button Classes="nav" Classes.active="{Binding Download.IsBmclapiSource}" Command="{Binding Download.UseDownloadSourceCommand}" CommandParameter="bmclapi" Content="BMCLAPI 镜像" AutomationProperties.Name="BMCLAPI 镜像源" />
+              </WrapPanel>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="2">
+                <TextBlock Text="单任务内并发" FontWeight="SemiBold" />
+                <TextBlock Text="同一个任务内部同时下载的文件数；任务之间仍按队列逐个执行，改动后下一批下载生效。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+              <Slider Grid.Column="1" Width="180" Minimum="1" Maximum="32" Value="{Binding DownloadConcurrency}" VerticalAlignment="Center" AutomationProperties.Name="单任务内并发" />
+              <TextBlock Grid.Column="2" Text="{Binding DownloadConcurrency}" Classes="num" VerticalAlignment="Center" MinWidth="28" TextAlignment="Right" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
         <TextBlock Text="{Binding TaskListHint}" Classes="muted" TextWrapping="Wrap" />
         <CheckBox x:Name="AutoContinueDownloadsChoice" IsChecked="{Binding AutoContinueDownloads}" Content="完成后自动开始下一个等待任务（暂停或失败时停止接续）" />
-      </StackPanel>
-      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="12">
-          <Border Classes="card" IsVisible="{Binding !HasDurableTasks}" Padding="32">
-            <StackPanel Spacing="12">
-              <icons:UiIcon Kind="ActionCloudDownload" Width="40" Height="40" HorizontalAlignment="Left" />
-              <TextBlock Text="此列表暂无任务" FontSize="20" FontWeight="SemiBold" />
-              <TextBlock Text="去发现资源，为你的世界添加新内容。" Classes="muted" />
-              <Button Command="{Binding ShowDownloadsCommand}" Content="浏览资源" HorizontalAlignment="Left" />
-            </StackPanel>
-          </Border>
-          <ItemsControl x:Name="DurableTasksList" ItemsSource="{Binding VisibleDurableTasks}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DurableTaskRow">
-                <Border Classes="" Padding="16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}">
-                  <StackPanel Spacing="7">
-                    <Grid ColumnDefinitions="*,Auto">
+
+        <Border Classes="card" IsVisible="{Binding !HasDurableTasks}" Padding="32">
+          <StackPanel Spacing="12">
+            <icons:UiIcon Kind="ActionCloudDownload" Width="40" Height="40" HorizontalAlignment="Left" />
+            <TextBlock Text="{Binding TaskEmptyTitle}" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding TaskEmptyCaption}" Classes="muted" />
+            <Button Command="{Binding ShowDownloadsCommand}" Content="浏览资源" HorizontalAlignment="Left" />
+          </StackPanel>
+        </Border>
+
+        <!-- 任务卡片：名称、状态徽标、进度条、速度、剩余时间与操作按钮；操作全部接现有命令。 -->
+        <ItemsControl x:Name="DurableTasksList" ItemsSource="{Binding VisibleDurableTasks}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DurableTaskRow">
+              <Border Classes="card" Padding="16" Margin="0,0,0,10">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource FieldBrush}" VerticalAlignment="Center">
+                      <icons:UiIcon Kind="ActionCloudDownload" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="muted" />
-                    </Grid>
-                    <TextBlock Text="{Binding ContextText}" Classes="muted" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="13" />
-                    <ProgressBar Value="{Binding Percent}" Height="3" IsVisible="{Binding !IsHistory}" />
-                    <WrapPanel>
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MoveDurableTaskUpCommand}" CommandParameter="{Binding}" Content="提前" IsVisible="{Binding CanReorder}" Margin="0,0,6,0" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MoveDurableTaskDownCommand}" CommandParameter="{Binding}" Content="延后" IsVisible="{Binding CanReorder}" Margin="0,0,6,0" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ResumeDurableTaskCommand}" CommandParameter="{Binding}" Content="开始 / 恢复 / 重试" IsVisible="{Binding CanResume}" Margin="0,0,6,0" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).PauseDurableTaskCommand}" CommandParameter="{Binding}" Content="暂停" IsVisible="{Binding CanPause}" Margin="0,0,6,0" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).CancelDurableTaskCommand}" CommandParameter="{Binding}" Content="取消并清理" IsVisible="{Binding CanCancel}" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).OpenTaskResultCommand}" CommandParameter="{Binding}" Content="打开文件位置" IsVisible="{Binding IsHistory}" Margin="0,0,6,0" />
-                      <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).RemoveTaskHistoryCommand}" CommandParameter="{Binding}" Content="移除记录" IsVisible="{Binding IsHistory}" />
-                    </WrapPanel>
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </ScrollViewer>
-    </Grid>
+                      <TextBlock Text="{Binding ContextText}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Border Grid.Column="2" Classes="task-badge" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <icons:StatusDot Width="8" Height="8" State="{Binding StatusDotState}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding StatusBadge}" FontSize="12" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                  <ProgressBar Value="{Binding Percent}" Maximum="100" Height="6" IsVisible="{Binding ShowsProgress}" />
+                  <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="13" />
+                  <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*" ColumnSpacing="8">
+                    <TextBlock Text="{Binding PercentText}" Classes="num" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="速度" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding SpeedText}" Classes="muted num" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="剩余" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding EtaText}" Classes="muted num" VerticalAlignment="Center" />
+                  </Grid>
+                  <WrapPanel>
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MoveDurableTaskUpCommand}" CommandParameter="{Binding}" Content="提前" IsVisible="{Binding CanReorder}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MoveDurableTaskDownCommand}" CommandParameter="{Binding}" Content="延后" IsVisible="{Binding CanReorder}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ResumeDurableTaskCommand}" CommandParameter="{Binding}" Content="开始 / 恢复 / 重试" IsVisible="{Binding CanResume}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).PauseDurableTaskCommand}" CommandParameter="{Binding}" Content="暂停" IsVisible="{Binding CanPause}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).CancelDurableTaskCommand}" CommandParameter="{Binding}" Content="取消并清理" IsVisible="{Binding CanCancel}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).OpenTaskResultCommand}" CommandParameter="{Binding}" Content="打开文件位置" IsVisible="{Binding IsHistory}" Margin="0,0,6,6" />
+                    <Button Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).RemoveTaskHistoryCommand}" CommandParameter="{Binding}" Content="移除记录" IsVisible="{Binding IsHistory}" Margin="0,0,6,6" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
     <StackPanel Grid.Row="2" Spacing="7">
       <icons:ActivityProgressBar IsVisible="{Binding ExperienceBusy}" IsIndeterminate="True" Height="3" />
       <TextBlock Text="{Binding ExperienceHint}" Classes="optional" FontSize="13" TextWrapping="Wrap" MaxHeight="50" />

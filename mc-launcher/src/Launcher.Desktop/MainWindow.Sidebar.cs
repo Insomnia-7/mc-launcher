@@ -23,6 +23,9 @@ public sealed partial class MainWindow
     {
         yield return SidebarNavText;
         yield return SidebarBottomText;
+        foreach (var group in NavList.GetVisualDescendants().OfType<TextBlock>()
+                     .Where(text => text.Classes.Contains("nav-group")))
+            yield return group;
         foreach (var text in NavList.GetVisualDescendants().OfType<IconLabel>()
                      .SelectMany(label => label.GetVisualDescendants().OfType<TextBlock>()))
             yield return text;
