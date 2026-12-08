@@ -114,20 +114,26 @@ public sealed partial class MainViewModel : ObservableObject
         _updateClient = updateClient;
         // 直接写 backing field：初始化不该触发"写回 settings.json"
         _downloadSourceIndex = (int)downloadSource.Current;
+        var bootWatch = Stopwatch.StartNew();
         _library = AccountLibrary.Load(AppPaths.DataDirectory, _secretProtector);
         _account = _library.Selected;
         _offlineName = _library.OfflineIdentity.Name;
+        var msAccounts = bootWatch.ElapsedMilliseconds;
 
+        bootWatch.Restart();
         GameRoot = AppPaths.GameRoot;
         GameRootProblem = AppPaths.IsGameRootConfirmed ? (Directory.Exists(GameRoot) ? Launcher.Application.Diagnostics.GameRootProbe.Describe(GameRoot) ?? string.Empty : "游戏目录暂不可用，请重新定位。") : "下载前请先选择游戏保存位置。";
         GameRootNotice = AppPaths.GameRootFallbackNotice ?? string.Empty;
+        var msGameRoot = bootWatch.ElapsedMilliseconds;
 
+        bootWatch.Restart();
         Download = new DownloadViewModel(
             modrinth, curseForge, modInstallService, curseForgeInstallService, modpackDownloadService,
             installer, meta, downloadLogger,
             () => GameRoot,
             () => SelectedInstance?.InstanceId,
             loaderMeta, loaderInstaller, forgeInstaller, neoForgeInstaller, javaProvisioner, presentation);
+        var msDownloadVm = bootWatch.ElapsedMilliseconds;
 
         Download.InstancesChanged += RefreshInstances;
         Download.IsInstalledResourceStarting=IsGameStarting;
@@ -143,12 +149,20 @@ public sealed partial class MainViewModel : ObservableObject
         StatusText = HasGameRootProblem ? GameRootProblem
             : HasGameRootNotice ? GameRootNotice.Split('\n')[0]
             : "就绪";
+        bootWatch.Restart();
         InitializeAppearance();
+        var msAppearance = bootWatch.ElapsedMilliseconds;
         _versionMeta=meta;
+        bootWatch.Restart();
         RefreshAccountChoices(selectCurrent: true);
+        var msAccountChoices = bootWatch.ElapsedMilliseconds;
+        bootWatch.Restart();
         RefreshInstances();
+        var msInstances = bootWatch.ElapsedMilliseconds;
         if (AppPaths.DataRootFallbackNotice is { } dataRootNotice) StatusText = dataRootNotice;
         _logger.LogInformation("主视图初始化完成：{Count} 个版本，游戏目录 {GameRoot}", Instances.Count, GameRoot);
+        _logger.LogInformation("[desktop boot] 构造分段 账号{Accounts} 目录{GameRoot} 下载VM{DownloadVm} 外观{Appearance} 账号列表{Choices} 实例{Instances} ms",
+            msAccounts, msGameRoot, msDownloadVm, msAppearance, msAccountChoices, msInstances);
     }
 
     /// <summary>
