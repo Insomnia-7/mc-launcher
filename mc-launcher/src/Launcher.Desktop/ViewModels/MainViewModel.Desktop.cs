@@ -40,8 +40,12 @@ public sealed partial class MainViewModel
         {
             if (e.PropertyName != nameof(DownloadViewModel.DownloadSource)) return;
             var index = Download.DownloadSource == DownloadSource.Bmclapi ? 1 : 0;
+            // 故意写 backing field：走生成属性会触发 OnDownloadSourceIndexChanged → DownloadSourceStore.Write 再写一次盘。
+            // 这里只是让下拉跟着按钮走，落盘由按钮那条路径负责。
+#pragma warning disable MVVMTK0034
             if (_downloadSourceIndex == index) return;
             _downloadSourceIndex = index;
+#pragma warning restore MVVMTK0034
             OnPropertyChanged(nameof(DownloadSourceIndex));
         };
         InitializeMemoryControl();

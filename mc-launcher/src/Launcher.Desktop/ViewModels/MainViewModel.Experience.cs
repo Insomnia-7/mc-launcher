@@ -126,7 +126,11 @@ public sealed partial class MainViewModel
         if(key is not ("all" or "run" or "pause" or "done" or "fail"))return;
         // 已完成只存在于历史记录；其余状态都在「进行中」档，切胶囊时顺手把档位带过去，避免出现空列表。
         var history=key=="done";
+        // 故意写 backing field：OnShowsTaskHistoryChanged 会把 _taskFilter 重置成 "all"，
+        // 与下面 TaskFilter=key 冲突。这里只要通知，不要那条副作用。
+#pragma warning disable MVVMTK0034
         if(key!="all"&&ShowsTaskHistory!=history){_showsTaskHistory=history;OnPropertyChanged(nameof(ShowsTaskHistory));OnPropertyChanged(nameof(TaskListHint));}
+#pragma warning restore MVVMTK0034
         TaskFilter=key;
     }
     partial void OnShowsTaskHistoryChanged(bool value) { _taskFilter="all";SyncTaskFilterChips();OnPropertyChanged(nameof(TaskFilter));OnPropertyChanged(nameof(TaskEmptyTitle));OnPropertyChanged(nameof(TaskEmptyCaption));OnPropertyChanged(nameof(TaskListHint));RefreshTaskRows(); }
