@@ -62,20 +62,20 @@ internal static class Program
 
                 // 数据目录固定在与版本无关的位置：换版本只换 app\<标记>，设置、账号、
                 // 实例和存档都留在 data\ 下，升级不会丢东西。
+                // 只靠 fangyu-data-root.txt 传递（程序自己认这个文件，优先级高于便携目录），
+                // 不改子进程环境：UseShellExecute=false + 只设一个环境变量会让子进程丢掉
+                // PATH/TEMP 等必需项，Process.Start 直接失败。
                 var dataRoot = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "Fangyu", "data");
                 Directory.CreateDirectory(dataRoot);
-                // 双保险：程序自己认 fangyu-data-root.txt（优先级高于便携目录），
-                // 环境变量再兜一层。两条都指向同一个地方。
                 try { File.WriteAllText(Path.Combine(root, "fangyu-data-root.txt"), dataRoot); } catch { }
 
                 var info = new ProcessStartInfo(exe)
                 {
                     WorkingDirectory = root,
-                    UseShellExecute = false
+                    UseShellExecute = true
                 };
-                info.EnvironmentVariables["MCLAUNCHER_HOME"] = dataRoot;
                 if (args.Length > 0) info.Arguments = JoinArguments(args);
                 Process.Start(info);
                 return 0;

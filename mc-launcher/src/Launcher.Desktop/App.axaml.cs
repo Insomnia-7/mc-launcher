@@ -44,6 +44,7 @@ public sealed partial class App : Avalonia.Application
                 .WriteTo.File(Path.Combine(AppPaths.LogsDirectory, "desktop-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
                 .CreateLogger();
             _services = LauncherServices.Create();
+            Log.Information("[desktop boot] 数据目录 {Directory}", AppPaths.DataDirectory);
             Log.Information("[desktop boot] DI 容器 {Ms} ms", boot.ElapsedMilliseconds);
             var model = _services.GetRequiredService<MainViewModel>();
             Log.Information("[desktop boot] 主视图模型 {Ms} ms", boot.ElapsedMilliseconds);

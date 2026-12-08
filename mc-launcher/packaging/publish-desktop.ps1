@@ -72,8 +72,17 @@ try {
     $bootSource = Join-Path $PSScriptRoot 'bootstrapper\Program.cs'
     if (-not (Test-Path $bootSource)) { throw "缺少引导器源码：$bootSource" }
     $bootExe = Join-Path $staging '方隅.exe'
+    $iconPath = Join-Path $appRoot 'src\Launcher.Desktop\Assets\Brand\fangyu.ico'
     $cscArguments = @('/nologo', '/target:winexe', '/optimize+', "/out:$bootExe",
-        "/resource:$payloadZip,Fangyu.Payload.zip", $bootSource)
+        "/resource:$payloadZip,Fangyu.Payload.zip")
+    if (Test-Path $iconPath) {
+        # 不加这个，桌面/资源管理器里显示的就是默认白板图标。
+        $cscArguments += "/win32icon:$iconPath"
+    }
+    else {
+        Write-Warning "找不到应用图标：$iconPath —— 引导器将使用默认图标"
+    }
+    $cscArguments += $bootSource
     foreach ($assembly in @('System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll')) {
         $reference = Join-Path $frameworkDir $assembly
         if (Test-Path $reference) { $cscArguments = @("/r:$reference") + $cscArguments }
