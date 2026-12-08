@@ -12,6 +12,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!--
+      过渡期：共享 ViewModel 与 PlatformPaths 已迁到 Launcher.Desktop/Shared。
+      WPF 端在退役之前仍需编译它们，这里回指；删除 WPF 壳时连同这条一起移除。
+    -->
+    <Compile Include="..\Launcher.Desktop\Shared\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Launcher.Application\Launcher.Application.csproj" />
     <ProjectReference Include="..\Launcher.Infrastructure\Launcher.Infrastructure.csproj" />
     <!-- 只为了让它先构建：更新器要整份复制到输出目录的 updater\ 下 -->

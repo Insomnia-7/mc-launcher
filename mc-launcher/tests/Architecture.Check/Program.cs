@@ -125,23 +125,23 @@ else
         else registeredShared.Add(full);
     }
 
-    if (registeredShared.Count == 0)
-        failures.Add("[shared] Launcher.Desktop.csproj 未登记任何共享源码");
-
     if (Directory.Exists(sharedSourceDir))
     {
-        foreach (var file in Directory.EnumerateFiles(sharedSourceDir, "*.cs"))
+        // 迁移完成后共享源码已在 Launcher.Desktop 项目内，这里只剩 WPF 替身；
+        // 此时清单为空是正常的，仅当目录里还有未登记的源码才报错。
+        var unregistered = Directory.EnumerateFiles(sharedSourceDir, "*.cs")
+            .Where(f => !sharedWpfOnly.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (registeredShared.Count == 0 && unregistered.Count > 0)
+            failures.Add("[shared] Launcher.Desktop.csproj 未登记任何共享源码");
+        foreach (var file in unregistered)
         {
             var name = Path.GetFileName(file);
-            if (sharedWpfOnly.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
             if (!registeredShared.Contains(Path.GetFullPath(file), StringComparer.OrdinalIgnoreCase))
                 failures.Add($"[shared] {name} 未登记进 Launcher.Desktop.csproj（新增共享文件必须显式登记）");
         }
     }
-    else
-    {
-        failures.Add("[shared] 找不到 src/Launcher.App/ViewModels 目录");
-    }
+    // 没有 App/ViewModels 目录（WPF 已退役）也正常：此时没有可校验的跨项目清单。
 
     // 注意：System.Windows.Input.ICommand 定义在 System.ObjectModel，跨平台可用，故意不拦。
     string[] wpfMarkers =

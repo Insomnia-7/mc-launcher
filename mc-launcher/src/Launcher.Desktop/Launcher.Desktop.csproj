@@ -30,25 +30,11 @@
     <ProjectReference Include="../Launcher.Application/Launcher.Application.csproj" />
     <ProjectReference Include="../Launcher.Infrastructure/Launcher.Infrastructure.csproj" />
     <!--
-      跨项目共享源码：显式清单，不再用通配符。
-      规则（由 tests/Architecture.Check 强制）：这里登记的每个文件都必须存在；
-      Launcher.App/ViewModels 下除 PlatformUi.cs 与 MainViewModel.Appearance.cs（WPF 专有替身）外，
-      其余 .cs 必须全部登记。新增文件漏登记会编译失败，而不是被静默吞入。
+      共享 ViewModel / PlatformPaths 已迁入本项目的 Shared/，由 SDK 默认包含。
+      原先这里是跨项目通配符 Compile Include（指向 ../Launcher.App/ViewModels/*.cs），
+      WPF 端退役后不再需要；Architecture.Check 的共享清单规则随之改为校验 App/ViewModels
+      是否还有未登记的残留文件。
     -->
-    <Compile Include="../Launcher.App/ViewModels/DownloadResourceModels.cs" Link="ViewModels/Shared/DownloadResourceModels.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.cs" Link="ViewModels/Shared/DownloadViewModel.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.Installed.cs" Link="ViewModels/Shared/DownloadViewModel.Installed.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.PackPresentation.cs" Link="ViewModels/Shared/DownloadViewModel.PackPresentation.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.ResourceDetails.cs" Link="ViewModels/Shared/DownloadViewModel.ResourceDetails.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.Search.cs" Link="ViewModels/Shared/DownloadViewModel.Search.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.Tasks.cs" Link="ViewModels/Shared/DownloadViewModel.Tasks.cs" />
-    <Compile Include="../Launcher.App/ViewModels/DownloadViewModel.VersionInstall.cs" Link="ViewModels/Shared/DownloadViewModel.VersionInstall.cs" />
-    <Compile Include="../Launcher.App/ViewModels/MainViewModel.cs" Link="ViewModels/Shared/MainViewModel.cs" />
-    <Compile Include="../Launcher.App/ViewModels/MainViewModel.Accounts.cs" Link="ViewModels/Shared/MainViewModel.Accounts.cs" />
-    <Compile Include="../Launcher.App/ViewModels/MainViewModel.CreateInstance.cs" Link="ViewModels/Shared/MainViewModel.CreateInstance.cs" />
-    <Compile Include="../Launcher.App/ViewModels/MainViewModel.ExperienceHooks.cs" Link="ViewModels/Shared/MainViewModel.ExperienceHooks.cs" />
-    <Compile Include="../Launcher.App/ViewModels/MainViewModel.Network.cs" Link="ViewModels/Shared/MainViewModel.Network.cs" />
-    <Compile Include="../Launcher.App/PlatformPaths.cs" Link="Shared/PlatformPaths.cs" />
     <InternalsVisibleTo Include="Desktop.Checks" />
   </ItemGroup>
 </Project>
