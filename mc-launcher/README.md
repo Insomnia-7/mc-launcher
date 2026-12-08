@@ -6,19 +6,17 @@ Minecraft Java 版启动器。C# / .NET 10 / Avalonia 12，当前优先开发和
 
 按用户于 2026-11-17 的安排，暂停 Linux、macOS 的开发跟进及自动预览构建。保留平台无关核心、既有原生包脚本和手动工作流入口，以便未来恢复；本批不宣称其他系统已适配或实测。
 
-界面在 `src/Launcher.Desktop`。旧的 WPF 入口 `src/Launcher.App` 还留着，能编译能跑，但只在 Windows 用，也不再出新功能。
+界面在 `src/Launcher.Desktop`。WPF 端已于 2026-12-08 退役（源码删除，需要时可从 git 历史取回）；两个界面共用的 ViewModel 现在位于 `src/Launcher.Desktop/Shared`，命名空间仍是 `Launcher.App.ViewModels` 以保持全部绑定路径不变。
 
 ```
 src/
   Launcher.Domain          版本 JSON、classpath、启动参数、加载器规则，纯计算
   Launcher.Application     安装、启动编排、实例、模组、整合包、设置同步、更新
   Launcher.Infrastructure  HTTP、Mojang 元数据、Java、Modrinth、CurseForge、EasyTier
-  Launcher.Desktop         Avalonia 界面
-  Launcher.App             旧 WPF 界面（Windows only）
+  Launcher.Desktop         Avalonia 界面（含 Shared 共享 ViewModel）
 tests/
   Core.Checks              链路与业务检查，不依赖界面
-  Desktop.Checks           Avalonia 无头渲染检查
-  App.Checks               WPF 检查
+  Desktop.Checks           Avalonia 无头渲染检查（含原 App.Checks 迁来的 VM 行为断言）
   Platform.Checks          Unix 平台行为
   Architecture.Check       分层依赖约束
 tools/
