@@ -18,9 +18,6 @@ public sealed partial class HomeChip(string key, string label, string? iconKind 
     public override string ToString() => Label;
 }
 
-/// <summary>页面底部「动效规格」卡的一行：标题 / 时长缓动 / 变换属性。</summary>
-public sealed record HomeMotionSpecItem(string Title, string Tokens, string Transform);
-
 public sealed partial class LibraryEntry
 {
     public string LoaderBadgeText => Instance.LoaderName is { Length: > 0 } loader ? loader : Instance.IsModpack ? "整合包" : "原版";
@@ -281,26 +278,6 @@ public sealed partial class MainViewModel
     // ── 行内详情 ───────────────────────────────────────────────────────────
     [ObservableProperty] private bool _isHomeDetailOpen;
 
-    // ── 动效规格（页面底部卡片，数值直接读 MotionTokens） ───────────────────
-    // 卡片已按用户要求移除；这里只保留 token 速查，供文档与排查使用。
-    public IReadOnlyList<HomeMotionSpecItem> HomeMotionSpec { get; } =
-    [
-        new("阶梯入场", $"MotionTokens.ContentEntrance {Ms(MotionTokens.ContentEntrance)}ms · StaggerStep {Ms(MotionTokens.StaggerStep)}ms · MotionEasing.Entrance", "translateY(8px → 0) + opacity"),
-        new("行高亮块滑动", $"MotionTokens.RowHighlight {Ms(MotionTokens.RowHighlight)}ms · MotionEasing.Entrance", "TranslateTransform.Y（↑/↓ 选行）"),
-        new("行内详情展开", $"MotionTokens.RowDetail {Ms(MotionTokens.RowDetail)}ms · MotionEasing.Entrance", "RevealPanel.Progress 0 → 1（空格）"),
-        new("批量操作条", $"MotionTokens.BatchBar {Ms(MotionTokens.BatchBar)}ms · MotionEasing.Entrance", "RevealPanel 高度 0 → 48px + opacity"),
-        new("密度切换", $"MotionTokens.Density {Ms(MotionTokens.Density)}ms（token 已备，布局动画按项目规则只留给侧栏）", "行高 44px ↔ 36px 瞬时落位"),
-        new("表头排序箭头", $"MotionTokens.SortArrow {Ms(MotionTokens.SortArrow)}ms · MotionEasing.Entrance", "rotate(0 ↔ 180deg) + opacity"),
-        new("启动按钮内填充", $"MotionTokens.LaunchFill {Ms(MotionTokens.LaunchFill)}ms · MotionEasing.Linear", "ScaleTransform.ScaleX(0 → 1)"),
-        new("整卡进度条展开", $"MotionTokens.LaunchBarExpand {Ms(MotionTokens.LaunchBarExpand)}ms · MotionEasing.Entrance", "ScaleTransform.ScaleX(0 → 1)"),
-        new("整卡进度条推进", $"MotionTokens.LaunchBarProgress {Ms(MotionTokens.LaunchBarProgress)}ms · MotionEasing.Entrance", "ScaleTransform.ScaleX(0 → 0.92 → 1)"),
-        new("延迟折线生长", $"MotionTokens.Sparkline {Ms(MotionTokens.Sparkline)}ms · MotionEasing.Entrance", "环形缓冲新样本 → Control.Render 重绘"),
-        new("延迟数字", $"MotionTokens.NumberRoll {Ms(MotionTokens.NumberRoll)}ms · MotionEasing.Entrance", "等宽数字，不做位移避免抖动"),
-        new("行入场淡入", $"MotionTokens.RowFade {Ms(MotionTokens.RowFade)}ms · 错峰 {MotionTokens.RowStaggerMs}ms", "opacity 0 → 1")
-    ];
-
-    private static int Ms(TimeSpan value) => (int)value.TotalMilliseconds;
-
     private void InitializeHome()
     {
         SyncHomeChips();
@@ -558,7 +535,6 @@ public sealed partial class MainViewModel
     {
         if (value) _homeCheckedIds.Add(entry.Instance.InstanceId); else _homeCheckedIds.Remove(entry.Instance.InstanceId);
         entry.IsHomeChecked = value;
-        NotifyHomeChecked();
     }
 
     private void NotifyHomeChecked()
@@ -583,6 +559,7 @@ public sealed partial class MainViewModel
     {
         if (entry is null) return;
         SetHomeChecked(entry, !entry.IsHomeChecked);
+        NotifyHomeChecked();
         _homeCheckAnchorId = entry.Instance.InstanceId;
     }
 
@@ -596,14 +573,15 @@ public sealed partial class MainViewModel
         if (from < 0 || to < 0) { ToggleHomeCheck(entry); return; }
         var low = Math.Min(from, to);
         var high = Math.Max(from, to);
-        for (var i = 0; i < list.Length; i++)
-            if (i >= low && i <= high) SetHomeChecked(list[i], true);
+        for (var i = low; i <= high; i++) SetHomeChecked(list[i], true);
+        NotifyHomeChecked();
         _homeCheckAnchorId = entry.Instance.InstanceId;
     }
 
     [RelayCommand] private void CheckAllHome()
     {
         foreach (var entry in HomeVisibleEntries) SetHomeChecked(entry, true);
+        NotifyHomeChecked();
         _homeCheckAnchorId = HomeVisibleEntries.LastOrDefault()?.Instance.InstanceId;
     }
 
@@ -624,6 +602,7 @@ public sealed partial class MainViewModel
         }
 
         foreach (var entry in HomeVisibleEntries) SetHomeChecked(entry, false);
+        NotifyHomeChecked();
         _homeCheckAnchorId = null;
     }
 
