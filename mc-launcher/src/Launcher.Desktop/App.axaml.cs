@@ -52,6 +52,14 @@ public sealed partial class App : Avalonia.Application
             desktop.MainWindow = window;
             Log.Information("[desktop boot] 窗口构造 {Ms} ms", boot.ElapsedMilliseconds);
             var preparedBehindLogo = false;
+            // 分段观测：窗口显示 → 首帧提交 → 入场动画完成。用来拆开 bench 里那 1.6 s 的黑箱。
+            window.Opened += (_, _) =>
+            {
+                Log.Information("[desktop boot] 窗口已显示 {Ms} ms", boot.ElapsedMilliseconds);
+                Dispatcher.UIThread.Post(
+                    () => Log.Information("[desktop boot] 首帧提交 {Ms} ms", boot.ElapsedMilliseconds),
+                    DispatcherPriority.Render);
+            };
             window.Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
             {
                 await window.StartupEntranceCompletion;
