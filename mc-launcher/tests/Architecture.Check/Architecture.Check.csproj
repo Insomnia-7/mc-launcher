@@ -8,5 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Launcher.Domain\Launcher.Domain.csproj" />
     <ProjectReference Include="..\..\src\Launcher.Application\Launcher.Application.csproj" />
+    <!-- 只为了能反射它的程序集引用（检查 6）：Infrastructure 不得引用 UI 程序集 -->
+    <ProjectReference Include="..\..\src\Launcher.Infrastructure\Launcher.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

@@ -90,10 +90,97 @@ foreach (var project in coreProjects)
         failures.Add($"[csproj] {name} 不得启用 UseWindowsForms");
 }
 
+// ---------- 5. 跨项目共享源码：显式登记、无通配符、不得渗入 WPF ----------
+// 背景：Launcher.Desktop 曾用 <Compile Include="../Launcher.App/ViewModels/*.cs"> 通配符
+// 把 WPF 项目目录下的文件编进 Avalonia 主端。任何人在那里新建一个用了 System.Windows.Media
+// 的文件，Desktop 编译会当场炸，而报错指向一个"不属于这个项目"的文件。
+// 这里把契约钉死：登记即清单，清单外的新文件必须显式登记。
+var desktopProjectPath = Path.Combine(root, "src", "Launcher.Desktop", "Launcher.Desktop.csproj");
+var sharedSourceDir = Path.Combine(root, "src", "Launcher.App", "ViewModels");
+string[] sharedWpfOnly = ["PlatformUi.cs", "MainViewModel.Appearance.cs"];
+var registeredShared = new List<string>();
+
+if (!File.Exists(desktopProjectPath))
+{
+    failures.Add("[shared] 缺少 src/Launcher.Desktop/Launcher.Desktop.csproj");
+}
+else
+{
+    foreach (var rawLine in File.ReadAllLines(desktopProjectPath))
+    {
+        var include = ReadInclude(rawLine);
+        // 注意：不能用 Contains("Launcher.App")，那会把 Launcher.Application 也算进来。
+        if (include is null) continue;
+        if (!include.Contains("Launcher.App/", StringComparison.Ordinal)
+            && !include.Contains(@"Launcher.App\", StringComparison.Ordinal)) continue;
+
+        if (include.Contains('*'))
+        {
+            failures.Add($"[shared] 共享源码不得使用通配符：{include}");
+            continue;
+        }
+
+        var full = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(desktopProjectPath)!, include));
+        if (!File.Exists(full)) failures.Add($"[shared] 登记了不存在的共享文件：{include}");
+        else registeredShared.Add(full);
+    }
+
+    if (registeredShared.Count == 0)
+        failures.Add("[shared] Launcher.Desktop.csproj 未登记任何共享源码");
+
+    if (Directory.Exists(sharedSourceDir))
+    {
+        foreach (var file in Directory.EnumerateFiles(sharedSourceDir, "*.cs"))
+        {
+            var name = Path.GetFileName(file);
+            if (sharedWpfOnly.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+            if (!registeredShared.Contains(Path.GetFullPath(file), StringComparer.OrdinalIgnoreCase))
+                failures.Add($"[shared] {name} 未登记进 Launcher.Desktop.csproj（新增共享文件必须显式登记）");
+        }
+    }
+    else
+    {
+        failures.Add("[shared] 找不到 src/Launcher.App/ViewModels 目录");
+    }
+
+    // 注意：System.Windows.Input.ICommand 定义在 System.ObjectModel，跨平台可用，故意不拦。
+    string[] wpfMarkers =
+    [
+        "using System.Windows;", "using System.Windows.Media", "using System.Windows.Controls",
+        "using System.Windows.Markup", "System.Windows.Application", "System.Windows.Threading.Dispatcher",
+        "System.Drawing.", "new BitmapImage("
+    ];
+    foreach (var file in registeredShared)
+    {
+        var lines = File.ReadAllLines(file);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            if (line.StartsWith("//", StringComparison.Ordinal)) continue;
+            foreach (var marker in wpfMarkers)
+            {
+                if (line.Contains(marker, StringComparison.Ordinal))
+                    failures.Add($"[shared-wpf] {Path.GetFileName(file)}:{i + 1} 共享源码出现 WPF 专有 API：{line}");
+            }
+        }
+    }
+}
+
+// ---------- 6. Infrastructure 也不得引用 UI 程序集 ----------
+// 第 1 节只查了 Domain / Application 两个程序集；实现层同样不能沾 UI。
+// 这里只查"程序集引用"，不查命名空间与 P/Invoke —— 实现层本来就允许调 Win32。
+var infrastructureAssembly = Assembly.Load("Launcher.Infrastructure");
+foreach (var reference in infrastructureAssembly.GetReferencedAssemblies())
+{
+    if (forbiddenAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase))
+        failures.Add($"[assembly] {infrastructureAssembly.GetName().Name} 引用了被禁程序集 {reference.Name}");
+}
+
 // ---------- 结果 ----------
 if (failures.Count == 0)
 {
-    Console.WriteLine($"[ok] ADR-001 护栏通过：{coreAssemblies.Length} 个 Core 程序集 + {coreProjects.Length} 个 csproj 均无 Windows/WPF 污染");
+    Console.WriteLine($"[ok] ADR-001 护栏通过：{coreAssemblies.Length} 个 Core 程序集 + Infrastructure + {coreProjects.Length} 个 csproj 无 Windows/WPF 污染");
+    Console.WriteLine($"[ok] 共享源码契约通过：{registeredShared.Count} 个文件显式登记，无通配符，无 WPF 专有 API");
     return 0;
 }
 
@@ -110,4 +197,14 @@ static string? FindRepositoryRoot()
         dir = dir.Parent;
     }
     return null;
+}
+
+static string? ReadInclude(string line)
+{
+    const string marker = "Include=\"";
+    var at = line.IndexOf(marker, StringComparison.Ordinal);
+    if (at < 0) return null;
+    at += marker.Length;
+    var end = line.IndexOf('"', at);
+    return end < 0 ? null : line[at..end];
 }
