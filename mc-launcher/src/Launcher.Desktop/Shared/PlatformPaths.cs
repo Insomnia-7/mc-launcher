@@ -3,7 +3,7 @@ using System.Reflection;
 using Serilog;
 namespace Launcher.App;
 
-/// <summary>Windows 侧路径约定（ADR-001：平台差异只允许出现在 App/Infrastructure.Windows）。</summary>
+/// <summary>Windows 侧路径约定（ADR-001：平台差异只允许出现在 Desktop/Infrastructure）。</summary>
 public static class AppPaths
 {
     /// <summary>
