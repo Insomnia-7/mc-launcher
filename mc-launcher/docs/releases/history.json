@@ -1162,5 +1162,29 @@
       "productionUpgradeFromPreview27": true,
       "relaunch": true
     }
+  },
+  {
+    "version": "1.0.0-preview.29",
+    "date": "2026-12-12",
+    "title": "Windows 单文件体积优化",
+    "tag": "desktop-v1.0.0-preview.29",
+    "sourceCommit": "5a609a2701d7a2ce823c143175c29ef93c7bcf7f",
+    "sourceUrl": "https://github.com/Insomnia-7/mc-launcher/commit/5a609a2701d7a2ce823c143175c29ef93c7bcf7f",
+    "releaseUrl": "https://github.com/Insomnia-7/mc-launcher/releases/tag/desktop-v1.0.0-preview.29",
+    "changes": "Windows 单文件压缩内嵌图形库，使用同分辨率的高质量 WebP 首页横幅。保留原有部分预编译、启动动画与交互。继续校验缓存，缺失或损坏时自动恢复。",
+    "platform": "Windows x64",
+    "bytes": 27550758,
+    "sha256": "88ed300c39c70a2725f0e977d81ba3469c39263ca776dbea9712a32570f3b840",
+    "binaryProductVersion": "1.0.0-preview.29+5a609a2701d7a2ce823c143175c29ef93c7bcf7f",
+    "buildMetadataMatchesSource": true,
+    "checks": {
+      "startupNative": 52,
+      "home": 119,
+      "pageMotionNative": 15,
+      "launcherUpdateUI": 18,
+      "nativeCacheRecovery": true,
+      "productionUpgradeFromPreview28": true,
+      "relaunch": true
+    }
   }
 ]
