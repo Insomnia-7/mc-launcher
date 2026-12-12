@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
     private enum SidebarState { Expanded, Compact, Minimal, Overlay }
 
     private readonly HomeView _home = new();
-    private readonly LibraryView _library = new();
+    private LibraryView? _library;
     private DiscoverView? _discover;
     private DialogLayers? _dialogs;
     private ExperienceView? _experience;
@@ -80,7 +80,7 @@ public sealed partial class MainWindow : Window
                 _showcaseShortcut=new KeyBinding{Gesture=KeyGesture.Parse("Ctrl+Shift+D"),Command=_model.OpenShowcaseCommand};
                 KeyBindings.Add(_showcaseShortcut);
             }
-            _library.DataContext = _model;
+            if (_library is not null) _library.DataContext = _model;
             _home.DataContext = _model;
             if (_discover is not null) _discover.DataContext=_model;
             if (_dialogs is not null) _dialogs.DataContext=_model;
@@ -297,7 +297,7 @@ public sealed partial class MainWindow : Window
             "horizon" => _horizon ??= new HorizonView { DataContext = _model },
             "detail" => _detail ??= new GameDetailView { DataContext = _model },
             "multiplayer" => _multiplayer ??= new MultiplayerView { DataContext = _model },
-            _ => _library
+            _ => _library ??= new LibraryView { DataContext = _model }
         };
         PageHost.SetPage(page,_model.IsHomePage?default:Bounds.Width<1100?new Thickness(20,20,20,16):new Thickness(32,24,32,20));
     }

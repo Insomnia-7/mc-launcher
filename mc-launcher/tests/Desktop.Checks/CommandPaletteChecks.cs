@@ -50,9 +50,18 @@ internal static class CommandPaletteChecks
 
         var settings = Find<Button>("SettingsEntry");
         check("入场时尚未显示的导航不会误触", window.IsStartupEntranceActive && !settings.IsHitTestVisible);
-        CtrlK();
-        check("入场期间 Ctrl K 立即打开面板并提前启动剩余控件", palette.IsOpen &&
-            window.IsStartupEntranceActive && settings.IsHitTestVisible && settings.Opacity < 1);
+        // A slow headless render can consume the entire transition before Press returns.
+        // Observe the live state, including the frame where navigation becomes clickable.
+        var observedEntrance = false;
+        void ObserveEntrance(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Visual.OpacityProperty || args.Property == InputElement.IsHitTestVisibleProperty)
+                observedEntrance |= window.IsStartupEntranceActive && settings.IsHitTestVisible && settings.Opacity < 1;
+        }
+        settings.PropertyChanged += ObserveEntrance;
+        try { CtrlK(); }
+        finally { settings.PropertyChanged -= ObserveEntrance; }
+        check("入场期间 Ctrl K 立即打开面板并提前启动剩余控件", palette.IsOpen && observedEntrance);
         Press(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
         pump(250);
         Click(Find<Button>("LibraryNav"));

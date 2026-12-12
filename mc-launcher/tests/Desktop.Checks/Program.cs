@@ -109,9 +109,12 @@ internal static class Program
         if (args.Contains("--palette"))
         {
             MotionPreferences.Mode = "smooth";
+            Pump(120); // Let the fixture populate the instance list before starting the entrance.
             window.PrepareStartupEntrance();
         }
-        window.Show(); Pump(120);
+        window.Show();
+        // Send the palette shortcut before the first render can consume the stagger on a busy runner.
+        if (!args.Contains("--palette")) Pump(120);
         // Existing business suites retain their library fixtures; the home suite verifies the new default.
         if (!args.Contains("--home") && !args.Contains("--palette") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }
         var readyMs = clock.Elapsed.TotalMilliseconds;

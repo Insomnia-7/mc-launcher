@@ -67,7 +67,18 @@ internal static class StartupReadinessChecks
         var lifetime = new ClassicDesktopStyleApplicationLifetime();
         var openedWithAvatar = false;
         main.Opened += (_, _) => openedWithAvatar = model.HasSkinHead;
-        check("正版账号采用启动准备流程", StartupLogoWindow.BeforeMainWindow(lifetime, main));
+        var cancelled = new ClassicDesktopStyleApplicationLifetime();
+        var builtAfterClose = false;
+        StartupLogoWindow.BeforeMainWindow(cancelled, () => { builtAfterClose = true; return main; });
+        var earlyLogo = cancelled.MainWindow!;
+        earlyLogo.Show();
+        earlyLogo.Close();
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+        check("启动图标立即关闭时不会再构造主窗口", !builtAfterClose && !main.IsVisible);
+
+        var created = false;
+        StartupLogoWindow.BeforeMainWindow(lifetime, () => { created = true; return main; });
+        check("主窗口在启动图标显示前不构造", !created && lifetime.MainWindow is StartupLogoWindow);
         var splash = lifetime.MainWindow!; splash.Show();
         try
         {
@@ -101,7 +112,7 @@ internal static class StartupReadinessChecks
             caseModel.SelectedMotion = caseModel.MotionChoices.Single(x => x.Id == "off");
             var window = StartupChecks.NewWindow(caseModel);
             var desktop = new ClassicDesktopStyleApplicationLifetime();
-            StartupLogoWindow.BeforeMainWindow(desktop, window);
+            StartupLogoWindow.BeforeMainWindow(desktop, () => window);
             var logo = desktop.MainWindow!; logo.Show();
             try
             {

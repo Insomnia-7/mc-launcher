@@ -242,10 +242,11 @@ internal static class StartupChecks
                 await model.MoveLauncherDataCommand.ExecuteAsync(null);
                 Check("已有 Horizon 数据时暂停迁移并保留原清单", model.DataMoveHint.Contains("Horizon") &&
                     !model.DataRestartRequired && File.ReadAllText(oldRegistry) == oldRegistryBytes);
-                var background = main.FindControl<Image>("WindowBackground")!;
-                Check("默认不显示整窗背景图", !background.IsVisible && !background.IsHitTestVisible);
+                bool NoDefaultBackground() => main.FindControl<Image>("WindowBackground") is null &&
+                    main.FindControl<Image>("CustomWindowBackground") is { IsVisible: false, IsHitTestVisible: false };
+                Check("默认不显示整窗背景图", NoDefaultBackground());
                 Check("首页横幅是带背景图的卡片", main.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "HomeHeroBanner") is { } hero &&
-                    hero.CornerRadius.TopLeft == 14 && hero.GetVisualDescendants().OfType<Image>().Count() == 1);
+                    hero.CornerRadius.TopLeft == 14 && hero.GetVisualDescendants().OfType<Image>().Single().Source is Bitmap);
                 Check("标题栏与侧栏使用不透明面板底色",
                     main.FindControl<Border>("WindowHeader")?.Background is ISolidColorBrush { Color.A: 255 } &&
                     main.FindControl<Border>("SidebarPanel")?.Background is ISolidColorBrush { Color.A: 255 });
@@ -317,7 +318,6 @@ internal static class StartupChecks
                 main.Width = 1280;
                 main.Height = 820;
                 await Task.Delay(160);
-                var backgroundBounds = background.Bounds;
                 model.ShowInstancesCommand.Execute(null);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 var pageHost = main.FindControl<Launcher.Desktop.Controls.AnimatedContentHost>("PageHost")!;
@@ -325,7 +325,7 @@ internal static class StartupChecks
                 await Task.Delay(100);
                 Check("切到游戏实例后仍是平面外壳",
                     model.IsLibraryPage && pageHost.GetVisualDescendants().OfType<Launcher.Desktop.Views.LibraryView>().Any() &&
-                    !background.IsVisible &&
+                    NoDefaultBackground() &&
                     main.FindControl<Border>("WindowHeader")?.Background is ISolidColorBrush { Color.A: 255 } &&
                     main.FindControl<Border>("SidebarPanel")?.Background is ISolidColorBrush { Color.A: 255 });
                 using (var image = new RenderTargetBitmap(new PixelSize(1280, 820), new Vector(96, 96)))
@@ -335,7 +335,7 @@ internal static class StartupChecks
                 }
                 model.ShowHomeCommand.Execute(null);
                 await Task.Delay(450);
-                Check("返回首页时仍不显示整窗背景图", !background.IsVisible);
+                Check("返回首页时仍不显示整窗背景图", NoDefaultBackground());
                 var wallpaperPath = Path.Combine(root, "custom-wallpaper.png");
                 using (var source = AssetLoader.Open(new Uri("avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.webp")))
                 using (var bitmap = new Bitmap(source))
@@ -353,7 +353,7 @@ internal static class StartupChecks
                 await model.LoadAppearanceWallpaperAsync();
                 Check("重新加载已保存壁纸后整窗仍显示", wallpaper.IsVisible && ReferenceEquals(wallpaper.Source, model.WallpaperImage));
                 model.RemoveWallpaperCommand.Execute(null);
-                Check("恢复默认后回到平面外壳", !wallpaper.IsVisible && !background.IsVisible && !main.Classes.Contains("wallpaper-on"));
+                Check("恢复默认后回到平面外壳", !wallpaper.IsVisible && NoDefaultBackground() && !main.Classes.Contains("wallpaper-on"));
                 model.ShowHomeCommand.Execute(null);
                 Check("联机默认关闭", !model.IsMultiplayerEnabled);
                 model.EnableMultiplayerCommand.Execute(null);

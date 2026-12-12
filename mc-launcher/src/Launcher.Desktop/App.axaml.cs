@@ -48,35 +48,38 @@ public sealed partial class App : Avalonia.Application
             Log.Information("[desktop boot] DI 容器 {Ms} ms", boot.ElapsedMilliseconds);
             var model = _services.GetRequiredService<MainViewModel>();
             Log.Information("[desktop boot] 主视图模型 {Ms} ms", boot.ElapsedMilliseconds);
-            var window = new MainWindow { DataContext = model };
-            PlatformUi.Window = window;
-            desktop.MainWindow = window;
-            Log.Information("[desktop boot] 窗口构造 {Ms} ms", boot.ElapsedMilliseconds);
-            var preparedBehindLogo = false;
-            // 分段观测：窗口显示 → 首帧提交 → 入场动画完成。用来拆开 bench 里那 1.6 s 的黑箱。
-            window.Opened += (_, _) =>
+            var preparedBehindLogo = OperatingSystem.IsWindows();
+            MainWindow CreateMainWindow()
             {
-                Log.Information("[desktop boot] 窗口已显示 {Ms} ms", boot.ElapsedMilliseconds);
-                Dispatcher.UIThread.Post(
-                    () => Log.Information("[desktop boot] 首帧提交 {Ms} ms", boot.ElapsedMilliseconds),
-                    DispatcherPriority.Render);
-            };
-            window.Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
-            {
-                await window.StartupEntranceCompletion;
-                if(!window.IsVisible)return;
-                Log.Information("[desktop boot] 界面就绪 {Ms} ms", boot.ElapsedMilliseconds);
-                Launcher.Application.Update.SingleFileUpdate.AcknowledgeStartup(AppPaths.DataDirectory);
-                // Java scans and update checks stay behind the completed entrance animation.
-                if(Environment.GetEnvironmentVariable("FANGYU_SMOKE_TEST")=="1")
-                    DispatcherTimer.RunOnce(()=>desktop.Shutdown(),TimeSpan.FromSeconds(2));
-                else
+                var window = new MainWindow { DataContext = model };
+                PlatformUi.Window = window;
+                Log.Information("[desktop boot] 窗口构造 {Ms} ms", boot.ElapsedMilliseconds);
+                // 分段观测：窗口显示 → 首帧提交 → 入场动画完成。用来拆开 bench 里那 1.6 s 的黑箱。
+                window.Opened += (_, _) =>
                 {
-                    model.PromptForPreviousCrash();
-                    model.StartBackgroundWork(checkUpdates: true, refreshSkin: !preparedBehindLogo);
-                }
-                if (!preparedBehindLogo) await model.LoadAppearanceWallpaperAsync();
-            }, DispatcherPriority.Background);
+                    Log.Information("[desktop boot] 窗口已显示 {Ms} ms", boot.ElapsedMilliseconds);
+                    Dispatcher.UIThread.Post(
+                        () => Log.Information("[desktop boot] 首帧提交 {Ms} ms", boot.ElapsedMilliseconds),
+                        DispatcherPriority.Render);
+                };
+                window.Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
+                {
+                    await window.StartupEntranceCompletion;
+                    if(!window.IsVisible)return;
+                    Log.Information("[desktop boot] 界面就绪 {Ms} ms", boot.ElapsedMilliseconds);
+                    Launcher.Application.Update.SingleFileUpdate.AcknowledgeStartup(AppPaths.DataDirectory);
+                    // Java scans and update checks stay behind the completed entrance animation.
+                    if(Environment.GetEnvironmentVariable("FANGYU_SMOKE_TEST")=="1")
+                        DispatcherTimer.RunOnce(()=>desktop.Shutdown(),TimeSpan.FromSeconds(2));
+                    else
+                    {
+                        model.PromptForPreviousCrash();
+                        model.StartBackgroundWork(checkUpdates: true, refreshSkin: !preparedBehindLogo);
+                    }
+                    if (!preparedBehindLogo) await model.LoadAppearanceWallpaperAsync();
+                }, DispatcherPriority.Background);
+                return window;
+            }
             desktop.Exit += (_, _) =>
             {
                 model.FlushAppearance();
@@ -93,7 +96,8 @@ public sealed partial class App : Avalonia.Application
                 Program.RecordUnhandledException(e.ExceptionObject as Exception);
                 Log.Fatal(e.ExceptionObject as Exception, "未处理异常");
             };
-            preparedBehindLogo = StartupLogoWindow.BeforeMainWindow(desktop,window);
+            if (preparedBehindLogo) StartupLogoWindow.BeforeMainWindow(desktop, CreateMainWindow);
+            else desktop.MainWindow = CreateMainWindow();
         }
         base.OnFrameworkInitializationCompleted();
     }

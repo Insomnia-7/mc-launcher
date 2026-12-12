@@ -26,29 +26,40 @@ internal sealed class StartupLogoWindow : Window
         Closed+=(_,_)=>_icon.Dispose();
     }
 
-    internal static bool BeforeMainWindow(IClassicDesktopStyleApplicationLifetime desktop,MainWindow main)
+    internal static void BeforeMainWindow(IClassicDesktopStyleApplicationLifetime desktop, Func<MainWindow> createMain)
     {
-        if(!OperatingSystem.IsWindows())return false;
-        var splash=new StartupLogoWindow();desktop.MainWindow=splash;
-        var loading=new CancellationTokenSource();
-        var closed=false;var openingMain=false;
-        splash.Closed+=(_,_)=>{closed=true;loading.Cancel();if(!openingMain)main.Close();};
-        splash.Opened+=(_,_)=>Dispatcher.UIThread.Post(async ()=>
+        var splash = new StartupLogoWindow();
+        desktop.MainWindow = splash;
+        var loading = new CancellationTokenSource();
+        MainWindow? main = null;
+        var openingMain = false;
+        splash.Closed += (_, _) =>
         {
+            loading.Cancel();
+            if (!openingMain) main?.Close();
+        };
+        splash.Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
+        {
+            var token = loading.Token;
             try
             {
-                await Task.WhenAll(main.PrepareStartupContentAsync(loading.Token),
-                    Task.Delay(MotionPreferences.Enabled ? MotionTokens.StartupLogoHold : TimeSpan.Zero,loading.Token));
-                if(closed)return;
-                if(MotionPreferences.Enabled&&splash.ActualTransparencyLevel==WindowTransparencyLevel.Transparent)
-                    await Motion.AnimateOpacity(splash.Mark,1,0,MotionTokens.StartupLogoExit,new Avalonia.Animation.Easings.CubicEaseOut(),loading.Token);
-                if(closed)return;
-                openingMain=true;
-                main.PrepareStartupEntrance();desktop.MainWindow=main;main.Show();splash.Close();
+                token.ThrowIfCancellationRequested();
+                // The logo stays visible while the UI thread constructs the main window.
+                var hold = Task.Delay(MotionPreferences.Enabled ? MotionTokens.StartupLogoHold : TimeSpan.Zero, token);
+                main = createMain();
+                await Task.WhenAll(main.PrepareStartupContentAsync(token), hold);
+                token.ThrowIfCancellationRequested();
+                if (MotionPreferences.Enabled && splash.ActualTransparencyLevel == WindowTransparencyLevel.Transparent)
+                    await Motion.AnimateOpacity(splash.Mark, 1, 0, MotionTokens.StartupLogoExit, new Avalonia.Animation.Easings.CubicEaseOut(), token);
+                token.ThrowIfCancellationRequested();
+                openingMain = true;
+                main.PrepareStartupEntrance();
+                desktop.MainWindow = main;
+                main.Show();
+                splash.Close();
             }
-            catch(OperationCanceledException)when(loading.IsCancellationRequested){}
-            finally{loading.Dispose();}
-        },DispatcherPriority.Loaded);
-        return true;
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { loading.Dispose(); }
+        }, DispatcherPriority.Loaded);
     }
 }
