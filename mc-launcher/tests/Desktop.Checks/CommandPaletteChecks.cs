@@ -48,6 +48,19 @@ internal static class CommandPaletteChecks
         var palette = Find<CommandPalette>("CommandPalette");
         var expected = PaletteCommands.Registry.Count + 2 * model.HomeEntries.Count;
 
+        var settings = Find<Button>("SettingsEntry");
+        check("入场时尚未显示的导航不会误触", window.IsStartupEntranceActive && !settings.IsHitTestVisible);
+        CtrlK();
+        check("入场期间 Ctrl K 立即打开面板并提前启动剩余控件", palette.IsOpen &&
+            window.IsStartupEntranceActive && settings.IsHitTestVisible && settings.Opacity < 1);
+        Press(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+        pump(250);
+        Click(Find<Button>("LibraryNav"));
+        check("动画期间点击导航可切页且清理入场状态", model.IsLibraryPage && !window.IsStartupEntranceActive);
+        MotionPreferences.Mode = "off";
+        model.ShowHomeCommand.Execute(null);
+        pump(100);
+
         // ── 注册表 ──────────────────────────────────────────────────────────
         check("命令注册表是显式静态列表且全部接现成 RelayCommand",
             PaletteCommands.Registry.Count == 14 && PaletteCommands.Registry.All(c => c.Command(model) is { } command &&

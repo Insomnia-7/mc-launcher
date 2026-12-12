@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 
@@ -14,6 +15,7 @@ public sealed partial class MainWindow
     private readonly List<StartupPart> _startupParts=[];
     private CancellationTokenSource? _startupCts;
     private TaskCompletionSource? _startupCompletion;
+    private TaskCompletionSource? _startupInput;
     private bool _startupStarted;
     internal bool IsStartupEntranceActive=>_startupParts.Count>0;
     internal Task StartupEntranceCompletion=>_startupCompletion?.Task??Task.CompletedTask;
@@ -51,20 +53,29 @@ public sealed partial class MainWindow
             if(part.Move)c.RenderTransform=TransformOperations.Parse(FormattableString.Invariant($"translate({part.X}px,{part.Y}px)"));
         }
         _startupCompletion=new(TaskCreationOptions.RunContinuationsAsynchronously);_startupCts=new();
+        _startupInput = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddHandler(PointerPressedEvent, OnStartupInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnStartupInput, RoutingStrategies.Tunnel, handledEventsToo: true);
         Opened+=StartStartupEntrance;
     }
+    // Skip only the remaining stagger on input. Keep each transition and its original hit-test policy.
+    private void OnStartupInput(object? sender, RoutedEventArgs e) => _startupInput?.TrySetResult();
+
     private void StartStartupEntrance(object? sender,EventArgs e)
     {
         Opened-=StartStartupEntrance;
         Dispatcher.UIThread.Post(async ()=>
         {
             if(_startupCts is not {} cts)return;
+            var input = _startupInput!.Task;
             _startupStarted=true;
             try
             {
                 await Task.WhenAll(_startupParts.Select(async part=>
                 {
-                    await Task.Delay(part.Delay,cts.Token);
+                    if (part.Delay > 0 && !input.IsCompleted)
+                        await Task.WhenAny(Task.Delay(part.Delay, cts.Token), input);
+                    cts.Token.ThrowIfCancellationRequested();
                     var c=part.Control;
                     c.Transitions=[new DoubleTransition{Property=OpacityProperty,Duration=MotionTokens.StartupPart,Easing=new CubicEaseOut()}];
                     if(part.Move)c.Transitions.Add(new TransformOperationsTransition{Property=RenderTransformProperty,Duration=MotionTokens.StartupPart,Easing=new CubicEaseOut()});
@@ -79,6 +90,9 @@ public sealed partial class MainWindow
     internal void FinishStartupEntrance()
     {
         Opened-=StartStartupEntrance;
+        RemoveHandler(PointerPressedEvent, OnStartupInput);
+        RemoveHandler(KeyDownEvent, OnStartupInput);
+        _startupInput = null;
         var cts=_startupCts;_startupCts=null;cts?.Cancel();if(!_startupStarted)cts?.Dispose();
         foreach(var part in _startupParts)
         {
