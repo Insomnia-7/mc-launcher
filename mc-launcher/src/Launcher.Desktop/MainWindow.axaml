@@ -54,7 +54,7 @@
   <Grid x:Name="Shell" RowDefinitions="52,*,Auto" ColumnDefinitions="Auto,*" Background="{DynamicResource BgBrush}">
     <Image x:Name="WindowBackground" Grid.RowSpan="3" Grid.ColumnSpan="2"
            IsHitTestVisible="False" Stretch="UniformToFill"
-           IsVisible="False" Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png"/>
+           IsVisible="False" Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.webp"/>
     <Image x:Name="CustomWindowBackground" Grid.RowSpan="3" Grid.ColumnSpan="2"
            IsVisible="{Binding HasCustomWallpaper}" IsHitTestVisible="False" Stretch="UniformToFill"
            Source="{Binding WallpaperImage}" Opacity="{Binding WallpaperOpacity}"/>

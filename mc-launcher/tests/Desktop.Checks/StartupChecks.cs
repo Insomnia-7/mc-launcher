@@ -337,9 +337,9 @@ internal static class StartupChecks
                 await Task.Delay(450);
                 Check("返回首页时仍不显示整窗背景图", !background.IsVisible);
                 var wallpaperPath = Path.Combine(root, "custom-wallpaper.png");
-                using (var source = AssetLoader.Open(new Uri("avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png")))
-                using (var file = File.Create(wallpaperPath))
-                    await source.CopyToAsync(file);
+                using (var source = AssetLoader.Open(new Uri("avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.webp")))
+                using (var bitmap = new Bitmap(source))
+                    bitmap.Save(wallpaperPath);
                 await model.ImportAppearanceWallpaperAsync(wallpaperPath);
                 model.WallpaperOpacity = 0.35;
                 var wallpaper = main.FindControl<Image>("CustomWindowBackground")!;

@@ -17,7 +17,7 @@
     <EmbeddedResource Include="../../docs/third-party-horizon.md" LogicalName="Launcher.Licenses.Horizon" />
     <EmbeddedResource Include="Assets/Horizon/zh-CN.tsv" LogicalName="Launcher.Horizon.zh-CN.tsv" />
     <AvaloniaResource Include="Assets/Brand/**" />
-    <AvaloniaResource Include="Assets/Scenery/**" />
+    <AvaloniaResource Include="Assets/Scenery/**" Exclude="Assets/Scenery/home-survival-banner-v1.png" />
     <AvaloniaResource Include="Assets/Loaders/**" />
     <PackageReference Include="Avalonia" Version="12.1.4" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Launcher.Application.Experience;
@@ -37,7 +38,9 @@ internal static class WindowsNativeLibraries
 
     private static void InstallAndLoad(string cache, string name, Stream data)
     {
-        var digest = SHA256.HashData(data);
+        // The resource begins with the SHA-256 of the original DLL. Only unpack cache misses.
+        var digest = new byte[SHA256.HashSizeInBytes];
+        data.ReadExactly(digest);
         var root = Path.Combine(cache, Path.GetFileNameWithoutExtension(name));
         var directory = Path.Combine(root, Convert.ToHexString(digest));
         var path = Path.Combine(directory, name);
@@ -45,11 +48,11 @@ internal static class WindowsNativeLibraries
         Directory.CreateDirectory(directory);
         if (!Matches(path, digest))
         {
-            data.Position = 0;
+            using var unpacked = new BrotliStream(data, CompressionMode.Decompress);
             var temp = path + ".partial";
             File.Delete(temp);
             using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                data.CopyTo(output);
+                unpacked.CopyTo(output);
             if (!Matches(temp, digest)) throw new IOException($"原生库校验失败：{name}");
             File.Move(temp, path, overwrite: true);
         }

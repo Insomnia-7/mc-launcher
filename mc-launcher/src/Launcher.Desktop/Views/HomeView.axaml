@@ -91,7 +91,7 @@
       <!-- 1. 横幅卡片：圆角卡片 + 淡化的风景图 + 两行文案。 -->
       <Border x:Name="HomeHeroBanner" Height="96" CornerRadius="14" ClipToBounds="True" Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
         <Grid>
-          <Image Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.png" Stretch="UniformToFill" Opacity="0.26" IsHitTestVisible="False"/>
+          <Image Source="avares://MCLauncher.Desktop/Assets/Scenery/home-survival-banner-v1.webp" Stretch="UniformToFill" Opacity="0.26" IsHitTestVisible="False"/>
           <StackPanel Margin="24,0" VerticalAlignment="Center" Spacing="4">
             <TextBlock x:Name="HomeHeroTitle" Text="专注于更好的MC体验" Foreground="{DynamicResource TextBrush}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="HomeHeroSubtitle" Text="稳定 · 流畅 · 轻量" Foreground="{DynamicResource MutedBrush}" FontSize="13" FontWeight="SemiBold" LetterSpacing="2"/>
