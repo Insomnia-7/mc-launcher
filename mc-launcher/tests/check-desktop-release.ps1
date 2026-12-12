@@ -25,6 +25,7 @@ $env:GITHUB_ENV = Join-Path ([IO.Path]::GetTempPath()) ("fangyu-release-" + [gui
 $assets = 'desktop-payload/Fangyu.exe|desktop-payload/update.json|desktop-payload/update.json.sig'
 
 try {
+    $env:DRAFT_ONLY = 'false'
     foreach ($case in @(
         @{ Version = '1.0.0-preview.27'; Prerelease = 'true'; Latest = 'false' }
         @{ Version = '1.0.0-preview.28'; Prerelease = 'true'; Latest = 'false' }
@@ -54,6 +55,13 @@ try {
         Write-Output "  gh $($create -join ' ')"
         Write-Output "  gh $($publishArgs -join ' ')"
     }
+
+    $calls.Clear()
+    $env:DRAFT_ONLY = 'true'
+    & $publish
+    Assert-Equal 1 $calls.Count 'Draft stops after creation'
+    Assert-Equal 'create' $calls[0][1] 'Draft creation'
+    $env:DRAFT_ONLY = 'false'
 
     foreach ($tag in @('desktop-v1.0', 'desktop-v1.0.0-', 'desktop-v1.0.0-preview..28',
         'desktop-v01.0.0', 'desktop-v1.0.0-rc.01', 'desktop-v1.0.0+build', "desktop-v1.0.0`n")) {

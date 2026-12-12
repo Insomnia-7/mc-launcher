@@ -106,6 +106,11 @@ internal static class Program
         var clock = Stopwatch.StartNew();
         var model = services.GetRequiredService<MainViewModel>();
         var window = new MainWindow { DataContext = model, Width = 1180, Height = 800 }; PlatformUi.Window = window;
+        if (args.Contains("--palette"))
+        {
+            MotionPreferences.Mode = "smooth";
+            window.PrepareStartupEntrance();
+        }
         window.Show(); Pump(120);
         // Existing business suites retain their library fixtures; the home suite verifies the new default.
         if (!args.Contains("--home") && !args.Contains("--palette") && !args.Contains("--empty")) { model.ShowInstancesCommand.Execute(null); Pump(150); }

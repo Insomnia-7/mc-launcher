@@ -15,6 +15,10 @@ internal static class PageMotionChecks
     private static bool Settled(AnimatedContentHost host) => !host.IsTransitioning && Layers(host).Count(x => x.Content is not null) == 1 &&
         Layers(host).Where(x => x.Content is not null).All(x => x.Opacity == 1 && x.RenderTransform!.Value.M32 == 0 && x.RenderTransform.Value.M11 == 1);
 
+    private static bool HasStableBackground(MainWindow window, AnimatedContentHost host) =>
+        window.FindControl<Grid>("Shell") is { Background: ISolidColorBrush { Color.A: 255 }, Opacity: 1 } &&
+        host.Background is ISolidColorBrush { Color.A: 0 } && host.Opacity == 1;
+
     public static void Run(MainViewModel model, MainWindow window, Action<int> pump, Action<string,bool> check, Func<int> requests)
     {
         var host = window.GetVisualDescendants().OfType<AnimatedContentHost>().Single();
@@ -37,7 +41,7 @@ internal static class PageMotionChecks
         host.Content=preferences;
         check("淡出淡入最多挂载相邻两页", Layers(host).Count(x => x.Content is not null) == 2 && preferences is PreferencesView);
         check("旧卡片淡出时两页均不接受误点击", !Layers(host)[0].IsHitTestVisible && !Layers(host)[1].IsHitTestVisible);
-        check("宿主实色背景不随页面淡出", host.Background is ISolidColorBrush {Color.A:255} && host.Opacity == 1);
+        check("外壳实色背景不随页面淡出", HasStableBackground(window, host));
         model.OpenAppearanceCommand.Execute(null);pump(380); check("过渡结束清空旧层并归位当前页", EndSettled());
         model.ShowInstancesCommand.Execute(null); pump(380);
         check("游戏库复用同一视图且保留筛选", ReferenceEquals(host.Content,library) && search.Text=="1.21" && model.LibraryQuery=="1.21");
@@ -113,7 +117,7 @@ internal static class PageMotionChecks
         Check("真实窗口旧页存在淡出中间帧",observed);
         Check("淡出期间新页完全隐藏不叠印",layers[1].Opacity==0&&layers[0].IsVisible);
         Check("卡片淡入淡出不发生垂直位移",layers.All(x=>x.RenderTransform!.Value.M32==0));
-        Check("宿主实色背景保留且退场不接受点击",host.Background is ISolidColorBrush {Color.A:255}&&!layers[0].IsHitTestVisible&&!layers[1].IsHitTestVisible);
+        Check("外壳实色背景保留且退场不接受点击",HasStableBackground(window, host)&&!layers[0].IsHitTestVisible&&!layers[1].IsHitTestVisible);
         var entered=false;
         for(var i=0;i<45;i++){await Task.Delay(12);if(layers[0].Content is null&&layers[1].Opacity is >0.01 and <0.99){entered=true;break;}}
         Check("真实窗口新卡片存在淡入中间帧",entered);
