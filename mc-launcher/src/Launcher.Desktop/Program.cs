@@ -10,7 +10,11 @@ internal static class Program
     {
         if (args.FirstOrDefault() == "--launcher-update")
         { Environment.ExitCode = Launcher.Application.Update.LauncherUpdateRunner.RunAsync(args[1..]).GetAwaiter().GetResult(); return; }
-        try { BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
+        try
+        {
+            if (OperatingSystem.IsWindows()) WindowsNativeLibraries.Load();
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
         catch (Exception ex)
         {
             RecordUnhandledException(ex);

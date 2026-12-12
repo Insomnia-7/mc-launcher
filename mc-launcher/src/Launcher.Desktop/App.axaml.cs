@@ -44,12 +44,23 @@ public sealed partial class App : Avalonia.Application
                 .WriteTo.File(Path.Combine(AppPaths.LogsDirectory, "desktop-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
                 .CreateLogger();
             _services = LauncherServices.Create();
+            Log.Information("[desktop boot] 数据目录 {Directory}", AppPaths.DataDirectory);
+            Log.Information("[desktop boot] DI 容器 {Ms} ms", boot.ElapsedMilliseconds);
             var model = _services.GetRequiredService<MainViewModel>();
+            Log.Information("[desktop boot] 主视图模型 {Ms} ms", boot.ElapsedMilliseconds);
             var window = new MainWindow { DataContext = model };
             PlatformUi.Window = window;
             desktop.MainWindow = window;
             Log.Information("[desktop boot] 窗口构造 {Ms} ms", boot.ElapsedMilliseconds);
             var preparedBehindLogo = false;
+            // 分段观测：窗口显示 → 首帧提交 → 入场动画完成。用来拆开 bench 里那 1.6 s 的黑箱。
+            window.Opened += (_, _) =>
+            {
+                Log.Information("[desktop boot] 窗口已显示 {Ms} ms", boot.ElapsedMilliseconds);
+                Dispatcher.UIThread.Post(
+                    () => Log.Information("[desktop boot] 首帧提交 {Ms} ms", boot.ElapsedMilliseconds),
+                    DispatcherPriority.Render);
+            };
             window.Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
             {
                 await window.StartupEntranceCompletion;

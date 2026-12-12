@@ -34,6 +34,9 @@ $files = @(Get-ChildItem -LiteralPath $staging -File -Recurse)
 if ($files.Count -ne 1 -or $files[0].Name -ne 'MCLauncher.Desktop.exe') {
     throw "Expected exactly one EXE. Inspect publish output: $staging"
 }
+if ($Version -and !$files[0].VersionInfo.ProductVersion.StartsWith($Version + '+')) {
+    throw "Published EXE version does not match $Version."
+}
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $destination = Join-Path $OutputDirectory '方隅.exe'
 Copy-Item -LiteralPath $files[0].FullName -Destination $destination -Force

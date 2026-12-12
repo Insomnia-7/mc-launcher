@@ -29,8 +29,6 @@
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
     <ProjectReference Include="../Launcher.Application/Launcher.Application.csproj" />
     <ProjectReference Include="../Launcher.Infrastructure/Launcher.Infrastructure.csproj" />
-    <Compile Include="../Launcher.App/ViewModels/*.cs" Exclude="../Launcher.App/ViewModels/PlatformUi.cs;../Launcher.App/ViewModels/MainViewModel.Appearance.cs" Link="ViewModels/Shared/%(Filename)%(Extension)" />
-    <Compile Include="../Launcher.App/PlatformPaths.cs" Link="Shared/PlatformPaths.cs" />
     <InternalsVisibleTo Include="Desktop.Checks" />
   </ItemGroup>
 </Project>

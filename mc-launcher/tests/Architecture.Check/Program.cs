@@ -90,10 +90,49 @@ foreach (var project in coreProjects)
         failures.Add($"[csproj] {name} 不得启用 UseWindowsForms");
 }
 
+// ---------- 5. Check every source compiled from the migrated Shared tree. ----------
+var sharedSourceDir = Path.Combine(root, "src", "Launcher.Desktop", "Shared");
+var sharedFiles = Directory.Exists(sharedSourceDir)
+    ? Directory.GetFiles(sharedSourceDir, "*.cs", SearchOption.AllDirectories)
+    : Array.Empty<string>();
+if (sharedFiles.Length == 0) failures.Add("[shared] Launcher.Desktop/Shared 缺少共享源码");
+// 注意：System.Windows.Input.ICommand 定义在 System.ObjectModel，跨平台可用，故意不拦。
+string[] wpfMarkers =
+[
+    "using System.Windows;", "using System.Windows.Media", "using System.Windows.Controls",
+    "using System.Windows.Markup", "System.Windows.Application", "System.Windows.Threading.Dispatcher",
+    "System.Drawing.", "new BitmapImage("
+];
+foreach (var file in sharedFiles)
+{
+    var lines = File.ReadAllLines(file);
+    for (var i = 0; i < lines.Length; i++)
+    {
+        var line = lines[i].Trim();
+        if (line.StartsWith("//", StringComparison.Ordinal)) continue;
+        foreach (var marker in wpfMarkers)
+        {
+            if (line.Contains(marker, StringComparison.Ordinal))
+                failures.Add($"[shared-wpf] {Path.GetFileName(file)}:{i + 1} 共享源码出现 WPF 专有 API：{line}");
+        }
+    }
+}
+
+// ---------- 6. Infrastructure 也不得引用 UI 程序集 ----------
+// 第 1 节只查了 Domain / Application 两个程序集；实现层同样不能沾 UI。
+// 这里只查"程序集引用"，不查命名空间与 P/Invoke —— 实现层本来就允许调 Win32。
+var infrastructureAssembly = Assembly.Load("Launcher.Infrastructure");
+foreach (var reference in infrastructureAssembly.GetReferencedAssemblies())
+{
+    if (forbiddenAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase))
+        failures.Add($"[assembly] {infrastructureAssembly.GetName().Name} 引用了被禁程序集 {reference.Name}");
+}
+
 // ---------- 结果 ----------
 if (failures.Count == 0)
 {
-    Console.WriteLine($"[ok] ADR-001 护栏通过：{coreAssemblies.Length} 个 Core 程序集 + {coreProjects.Length} 个 csproj 均无 Windows/WPF 污染");
+    Console.WriteLine($"[ok] ADR-001 护栏通过：{coreAssemblies.Length} 个 Core 程序集 + Infrastructure + {coreProjects.Length} 个 csproj 无 Windows/WPF 污染");
+    Console.WriteLine($"[ok] 共享源码契约通过：{sharedFiles.Length} 个文件已扫描，无 WPF 专有 API");
     return 0;
 }
 

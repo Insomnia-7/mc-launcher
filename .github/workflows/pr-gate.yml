@@ -138,6 +138,18 @@ jobs:
           & $exe '--loader-mirror'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # 原 App.Checks 的 ViewModel 层行为断言（登录/续期/写盘回滚/坏游戏目录/代理损坏），
+      # WPF 端退役后由 Avalonia.Headless 承载。没有这一步，这 48 条在 CI 里无人执行。
+      - name: Desktop.Checks --legacy-vm
+        id: legacy_vm
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $exe = './mc-launcher/tests/Desktop.Checks/bin/Release/net10.0/Desktop.Checks.exe'
+          if (-not (Test-Path $exe)) { Write-Host "缺少 $exe：构建没成功，无法验证。"; exit 2 }
+          & $exe (Join-Path $env:RUNNER_TEMP 'legacy-vm') '--legacy-vm'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 汇总：列出每一步的 outcome，任何一步不是 success 就让整个 job 失败。
       - name: Gate summary
         id: gate_summary
@@ -155,6 +167,7 @@ jobs:
           MOD_CHECK_BYPASS_CORE_OUTCOME: ${{ steps.mod_check_bypass_core.outcome }}
           MOD_CHECK_BYPASS_DESKTOP_OUTCOME: ${{ steps.mod_check_bypass_desktop.outcome }}
           LOADER_MIRROR_OUTCOME: ${{ steps.loader_mirror.outcome }}
+          LEGACY_VM_OUTCOME: ${{ steps.legacy_vm.outcome }}
         run: |
           $results = [ordered]@{
             'build'          = $env:BUILD_OUTCOME
@@ -168,6 +181,7 @@ jobs:
             'mod-check-bypass-core' = $env:MOD_CHECK_BYPASS_CORE_OUTCOME
             'mod-check-bypass-desktop' = $env:MOD_CHECK_BYPASS_DESKTOP_OUTCOME
             'loader-mirror' = $env:LOADER_MIRROR_OUTCOME
+            'legacy-vm' = $env:LEGACY_VM_OUTCOME
           }
 
           $failed = @($results.GetEnumerator() | Where-Object { $_.Value -ne 'success' })
@@ -189,12 +203,12 @@ jobs:
           }
 
           if ($failed.Count -eq 0) {
-            Write-Host '全部 11 个步骤通过。'
+            Write-Host '全部 12 个步骤通过。'
             exit 0
           }
 
           $names = ($failed | ForEach-Object { $_.Key }) -join '、'
-          $message = "红灯步骤（$($failed.Count)/11）：$names"
+          $message = "红灯步骤（$($failed.Count)/12）：$names"
           Write-Host $message
           if (Test-Path env:GITHUB_STEP_SUMMARY) {
             '' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
@@ -202,3 +216,31 @@ jobs:
           }
           Write-Host $message
           exit 1
+
+      - name: Verify packaged Windows EXE
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'desktop-package'
+          ./mc-launcher/packaging/publish-desktop.ps1 -Lean -Compress -Version '1.0.0-preview.1' -OutputDirectory $root
+          $data = Join-Path $root 'custom data'
+          $selector = Join-Path $root 'fangyu-data-root.txt'
+          Set-Content -LiteralPath $selector -Value $data
+          $exe = Join-Path $root '方隅.exe'
+          $process = Start-Process $exe -PassThru -WindowStyle Hidden
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 250
+              $process.Refresh()
+              if ($process.HasExited) { throw "Launcher exited early: $($process.ExitCode)" }
+              $ready = (Get-ChildItem "$data/logs/desktop-*.log" -ErrorAction SilentlyContinue |
+                Select-String -SimpleMatch '界面就绪' -Quiet)
+            } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+            if (!$ready -or !$process.MainWindowHandle -or !$process.Responding) { throw 'Packaged launcher did not become ready.' }
+            if ((Get-Content -LiteralPath $selector) -ne $data) { throw 'Data directory changed.' }
+          } finally {
+            if (!$process.HasExited) {
+              [void]$process.CloseMainWindow()
+              if (!$process.WaitForExit(5000)) { $process.Kill() }
+            }
+          }
