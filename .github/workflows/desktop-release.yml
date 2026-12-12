@@ -83,7 +83,7 @@ jobs:
           RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           ./mc-launcher/packaging/new-desktop-update.ps1 -Executable desktop-payload/Fangyu.exe -Version $env:RELEASE_VERSION -Tag $env:RELEASE_TAG -Notes $env:RELEASE_NOTES
-          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          if (!(Test-Path -LiteralPath desktop-payload/update.json.sig -PathType Leaf)) { throw '缺少更新签名' }
           [IO.File]::WriteAllText("$PWD/desktop-payload/release-notes.md", $env:RELEASE_NOTES)
       - name: 上传完整草稿并发布
         shell: pwsh
