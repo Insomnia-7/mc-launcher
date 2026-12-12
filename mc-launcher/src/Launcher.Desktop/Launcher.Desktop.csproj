@@ -29,12 +29,6 @@
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
     <ProjectReference Include="../Launcher.Application/Launcher.Application.csproj" />
     <ProjectReference Include="../Launcher.Infrastructure/Launcher.Infrastructure.csproj" />
-    <!--
-      共享 ViewModel / PlatformPaths 已迁入本项目的 Shared/，由 SDK 默认包含。
-      原先这里是跨项目通配符 Compile Include（指向 ../Launcher.App/ViewModels/*.cs），
-      WPF 端退役后不再需要；Architecture.Check 的共享清单规则随之改为校验 App/ViewModels
-      是否还有未登记的残留文件。
-    -->
     <InternalsVisibleTo Include="Desktop.Checks" />
   </ItemGroup>
 </Project>

@@ -216,3 +216,31 @@ jobs:
           }
           Write-Host $message
           exit 1
+
+      - name: Verify packaged Windows EXE
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'desktop-package'
+          ./mc-launcher/packaging/publish-desktop.ps1 -Lean -Compress -Version '1.0.0-preview.1' -OutputDirectory $root
+          $data = Join-Path $root 'custom data'
+          $selector = Join-Path $root 'fangyu-data-root.txt'
+          Set-Content -LiteralPath $selector -Value $data
+          $exe = Join-Path $root '方隅.exe'
+          $process = Start-Process $exe -PassThru -WindowStyle Hidden
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 250
+              $process.Refresh()
+              if ($process.HasExited) { throw "Launcher exited early: $($process.ExitCode)" }
+              $ready = (Get-ChildItem "$data/logs/desktop-*.log" -ErrorAction SilentlyContinue |
+                Select-String -SimpleMatch '界面就绪' -Quiet)
+            } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+            if (!$ready -or !$process.MainWindowHandle -or !$process.Responding) { throw 'Packaged launcher did not become ready.' }
+            if ((Get-Content -LiteralPath $selector) -ne $data) { throw 'Data directory changed.' }
+          } finally {
+            if (!$process.HasExited) {
+              [void]$process.CloseMainWindow()
+              if (!$process.WaitForExit(5000)) { $process.Kill() }
+            }
+          }
