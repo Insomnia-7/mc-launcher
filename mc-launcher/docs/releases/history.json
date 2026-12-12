@@ -1186,5 +1186,30 @@
       "productionUpgradeFromPreview28": true,
       "relaunch": true
     }
+  },
+  {
+    "version": "1.0.0-preview.30",
+    "date": "2026-12-12",
+    "title": "启动流程与部分预编译优化",
+    "tag": "desktop-v1.0.0-preview.30",
+    "sourceCommit": "71346a60228f0538a2f2b7adc9b94308d607abfa",
+    "sourceUrl": "https://github.com/Insomnia-7/mc-launcher/commit/71346a60228f0538a2f2b7adc9b94308d607abfa",
+    "releaseUrl": "https://github.com/Insomnia-7/mc-launcher/releases/tag/desktop-v1.0.0-preview.30",
+    "changes": "启动图标显示期间准备主窗口，保留原有动画时长。实例库首次打开时再创建，移除重复加载的隐藏背景。Windows 单文件只预编译桌面主程序、Avalonia.Base 和 Avalonia.Controls。",
+    "platform": "Windows x64",
+    "bytes": 26364770,
+    "sha256": "c9537a4f3e6468e021c3406a39ace00fe8f22c3fa4c0bb3100bcc0aa9e40630f",
+    "binaryProductVersion": "1.0.0-preview.30+71346a60228f0538a2f2b7adc9b94308d607abfa",
+    "buildMetadataMatchesSource": true,
+    "checks": {
+      "startupNative": 53,
+      "palette": 46,
+      "navigationNative": 5,
+      "home": 119,
+      "pageMotionNative": 15,
+      "launcherUpdateUI": 18,
+      "productionUpgradeFromPreview29": true,
+      "relaunch": true
+    }
   }
 ]
