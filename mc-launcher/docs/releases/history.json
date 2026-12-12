@@ -1136,5 +1136,31 @@
       "singleFileStartup": true,
       "trimmedLauncherAssemblies": true
     }
+  },
+  {
+    "version": "1.0.0-preview.28",
+    "date": "2026-12-12",
+    "title": "浅色界面与启动交互优化",
+    "tag": "desktop-v1.0.0-preview.28",
+    "sourceCommit": "913133a08e6622bf5c415091c8243337b8400873",
+    "sourceUrl": "https://github.com/Insomnia-7/mc-launcher/commit/913133a08e6622bf5c415091c8243337b8400873",
+    "releaseUrl": "https://github.com/Insomnia-7/mc-launcher/releases/tag/desktop-v1.0.0-preview.28",
+    "changes": "更新浅色首页、实例管理和下载中心，新增 Ctrl+K 命令面板。启动时按键或点击可提前展开剩余控件。Windows x64 单文件采用部分预编译。",
+    "platform": "Windows x64",
+    "bytes": 30711762,
+    "sha256": "7c85f0318db1e4d009b8aab3c354aa9140fba5d6f8b25adbbc40488522602497",
+    "binaryProductVersion": "1.0.0-preview.28+913133a08e6622bf5c415091c8243337b8400873",
+    "buildMetadataMatchesSource": true,
+    "checks": {
+      "startupNative": 52,
+      "palette": 46,
+      "pageMotion": 20,
+      "pageMotionNative": 15,
+      "launcherUpdateUI": 18,
+      "architecture": true,
+      "singleFileStartup": true,
+      "productionUpgradeFromPreview27": true,
+      "relaunch": true
+    }
   }
 ]
