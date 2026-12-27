@@ -1211,5 +1211,30 @@
       "productionUpgradeFromPreview29": true,
       "relaunch": true
     }
+  },
+  {
+    "version": "1.0.0-preview.31",
+    "date": "2026-12-14",
+    "title": "首次安装与外部游戏目录保护",
+    "tag": "desktop-v1.0.0-preview.31",
+    "sourceCommit": "42b0fdfeb8cbc36cdc2fd3d4a7067dbf56680ed3",
+    "sourceUrl": "https://github.com/Insomnia-7/mc-launcher/commit/42b0fdfeb8cbc36cdc2fd3d4a7067dbf56680ed3",
+    "releaseUrl": "https://github.com/Insomnia-7/mc-launcher/releases/tag/desktop-v1.0.0-preview.31",
+    "changes": "首次安装确认游戏保存位置后自动继续，取消或失败时显示原因。保护含存档、模组或版本的外部目录，避免误写标识。新任务自动打开下载进度并清除旧筛选。已在 Windows 上联网安装 Minecraft 26.4.1 和 Fabric 0.20.1，未进入游戏。本次仅更新 Windows x64，其他平台保留原签名清单。",
+    "platform": "Windows x64",
+    "bytes": 26368793,
+    "sha256": "ffd98b8405975a17278a27ec889cc8bd53104fc5a59f27fc4bb9a4df7cd384f8",
+    "binaryProductVersion": "1.0.0-preview.31+42b0fdfeb8cbc36cdc2fd3d4a7067dbf56680ed3",
+    "buildMetadataMatchesSource": true,
+    "checks": {
+      "desktop": 355,
+      "firstInstall": 8,
+      "workbenchAccount": 50,
+      "libraryStorage": 21,
+      "liveInstall": "Minecraft 26.4.1 + Fabric 0.20.1",
+      "verifiedUniqueAssets": 5404,
+      "gameLaunched": false,
+      "workflow": "https://github.com/Insomnia-7/mc-launcher/actions/runs/52055488552"
+    }
   }
 ]
