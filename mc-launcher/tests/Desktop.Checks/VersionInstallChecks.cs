@@ -76,6 +76,15 @@ internal static class VersionInstallChecks
         check("加载器选项均使用有标识的矢量重绘图",vm.InstallLoaders.All(c=>Launcher.Desktop.Controls.LoaderIllustration.HasMark(c.IllustrationKey)));
         var marks=window.GetVisualDescendants().OfType<Launcher.Desktop.Controls.LoaderIllustration>().ToArray();
         check("五种安装方式显示56DIP高清图而非微缩占位符",marks.Length==5 && marks.All(c=>c.Bounds.Width==56 && c.Bounds.Height==56) && marks.Select(c=>c.Kind).Distinct().Count()==5);
+        void ReturnToInstall()
+        {
+            check("安装已打开下载进度", model.IsTaskPage);
+            model.ShowDownloadsCommand.Execute(null);
+            pump(550);
+            if (!vm.IsVersionConfiguration)
+                vm.SelectVersionCommand.Execute(new VersionItem("1.21.4","release",DateTimeOffset.UtcNow));
+            pump(250);
+        }
         var previousTheme=model.CurrentThemeMode;
         model.SetThemeMode(Launcher.Application.Settings.ThemeMode.Dark);pump(240);
         check("高清安装图保持浅色主题和真实选择目标",marks.All(c=>c.ActualThemeVariant==Avalonia.Styling.ThemeVariant.Light) && vm.SelectedInstallLoader?.Kind==LoaderKind.Vanilla);
@@ -84,6 +93,7 @@ internal static class VersionInstallChecks
         capture("install-vanilla",true);
         foreach(var kind in new[]{LoaderKind.Fabric,LoaderKind.Quilt,LoaderKind.Forge,LoaderKind.NeoForge})
         {
+            if (model.IsTaskPage) ReturnToInstall();
             // A rapid test installs/deletes repeatedly without the normal five-second pause.
             // Close completed task notifications before clicking the next covered option.
             model.DismissNoticeCommand.Execute(null);pump(20);
@@ -119,6 +129,7 @@ internal static class VersionInstallChecks
         check("加载器失败不误报本体安装为全部成功",vm.Status.Contains("失败") && vm.Status.Contains("fixture loader failure") && !vm.IsBusy); fixture.FailInstall=false;
         fixture.CancelInstall=true; Wait(vm.InstallVersionCommand.ExecuteAsync(null));
         check("加载器取消后恢复安装入口",vm.Status=="已取消" && vm.InstallVersionCommand.CanExecute(null)); fixture.CancelInstall=false;
+        ReturnToInstall();
         var pending=new TaskCompletionSource<IReadOnlyList<string>>(); fixture.Pending=pending;
         var query=vm.ReloadLoaderVersionsCommand.ExecuteAsync(null); pump(40);
         check("查询期间禁止确认安装",vm.IsLoadingLoaderVersions && !vm.InstallVersionCommand.CanExecute(null));

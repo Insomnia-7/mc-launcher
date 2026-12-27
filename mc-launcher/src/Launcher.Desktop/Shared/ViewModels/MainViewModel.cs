@@ -179,6 +179,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string GameRoot { get; private set; }
 
+    private static bool IsExternalGameRoot(string root, bool allowExistingVersions = false) =>
+        (Directory.Exists(Path.Combine(root, "saves")) ||
+         Directory.Exists(Path.Combine(root, "mods")) ||
+         (!allowExistingVersions && Directory.Exists(Path.Combine(root, "versions")))) &&
+        !GameLibraryDiscovery.IsFangyuLibrary(root);
+
     /// <summary>
     /// 换一个游戏目录：先探能不能用，能用才落盘并重读实例列表。
     /// 返回 false 时 error 里是给用户看的中文原因。
@@ -191,8 +197,9 @@ public sealed partial class MainViewModel : ObservableObject
         string full;
         try { full = Path.GetFullPath(path!); }
         catch (Exception ex) when (Launcher.Application.Diagnostics.GameRootProbe.IsExpected(ex)) { error = ErrorText.Describe(ex); return false; }
-        if (Directory.Exists(Path.Combine(full,"versions")) && !GameLibraryDiscovery.IsFangyuLibrary(full) &&
-            !string.Equals(full,GameRoot,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal))
+        var current = AppPaths.IsGameRootConfirmed && string.Equals(full, GameRoot,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        if (IsExternalGameRoot(full, allowExistingVersions: current))
         { error = "这是外部游戏库，请先核对原运行目录并复制导入。"; return false; }
         var problem = Launcher.Application.Diagnostics.GameRootProbe.Describe(path);
         if (problem is not null) { error = problem; return false; }
@@ -200,7 +207,19 @@ public sealed partial class MainViewModel : ObservableObject
         if (!AppPaths.TrySetGameRoot(full))
         { error = "无法保存游戏目录。请检查写入权限；环境变量指定的位置需要在外部修改。"; return false; }
         GameRoot = full;
-        try { File.WriteAllText(Path.Combine(full,".fangyu-library"),"1"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _logger.LogWarning(ex,"无法写入游戏库标识"); }
+        var marker = Path.Combine(full, ".fangyu-library");
+        try
+        {
+            if (!File.Exists(marker))
+            {
+                using var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write);
+                file.Write("1"u8);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "无法写入游戏库标识");
+        }
 
         GameRootProblem = string.Empty;
         GameRootNotice = string.Empty;
@@ -222,7 +241,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!AppPaths.IsGameRootConfirmed) { StatusText = GameRootProblem = "下载前请先选择游戏保存位置。"; return false; }
         if (!Directory.Exists(GameRoot)) { StatusText = GameRootProblem = "游戏目录暂不可用，请重新连接磁盘或选择目录；未创建其他游戏库。"; return false; }
-        if (!GameLibraryDiscovery.IsFangyuLibrary(GameRoot) && (Directory.Exists(Path.Combine(GameRoot,"saves")) || Directory.Exists(Path.Combine(GameRoot,"mods"))))
+        if (IsExternalGameRoot(GameRoot, allowExistingVersions: true))
         { StatusText = GameRootProblem = "当前为外部游戏库，请在存储页核对原运行目录并复制导入，保留存档和模组。"; return false; }
         var problem = Launcher.Application.Diagnostics.GameRootProbe.Describe(GameRoot);
         GameRootProblem = problem ?? string.Empty;
@@ -234,17 +253,53 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ChooseGameRootAsync()
+    private Task ChooseGameRootAsync() => PickGameRootAsync();
+
+    internal Func<string, string?, Task<string?>> GameFolderPicker { get; set; } = PlatformUi.PickFolderAsync;
+
+    private async Task<bool> PickGameRootAsync()
     {
-        if (IsBusy || Download.IsBusy) { StatusText = "请先完成或暂停当前操作。"; return; }
-        var folder = await PlatformUi.PickFolderAsync("选择游戏目录（切换位置不会搬移旧文件）", Directory.Exists(GameRoot) ? GameRoot : AppPaths.DataDirectory);
-        if (folder is null) return;
-        if (Directory.Exists(Path.Combine(folder, "versions")) && !Launcher.Application.Instances.GameLibraryDiscovery.IsFangyuLibrary(folder))
-        { StatusText = "检测到外部游戏库，请在设置的存储页查找并复制导入，保留原有存档和模组。"; return; }
-        AskConfirm("切换游戏目录", "立即保存此位置；旧目录和其中的文件保持原状。", folder + (Launcher.Application.Diagnostics.DiskSpaceProbe.FreeBytes(folder) is {} free ? $"\n可用空间：{free/1073741824d:F1} GB" : ""), "使用此目录", () =>
+        if (IsBusy || Download.IsBusy) { Download.Status = StatusText = "请先完成或暂停当前操作。"; return false; }
+        try
         {
-            if (!TryUseGameRoot(folder, out var failure)) StatusText = DiagnosisText = failure ?? "无法使用此目录。";
-        });
+            var folder = await GameFolderPicker("选择游戏目录（切换位置不会搬移旧文件）",
+                Directory.Exists(GameRoot) ? GameRoot : AppPaths.DataDirectory);
+            if (folder is null) { Download.Status = "已取消选择游戏目录。"; return false; }
+            if (IsExternalGameRoot(folder))
+            {
+                Download.Status = StatusText = "检测到外部游戏库，请在设置的存储页查找并复制导入，保留原有存档和模组。";
+                return false;
+            }
+
+            Download.Status = "请确认游戏保存位置。";
+            if (!await ConfirmGameRootAsync(folder))
+            {
+                Download.Status = "已取消切换游戏目录。";
+                return false;
+            }
+            if (IsBusy || Download.IsBusy) { Download.Status = StatusText = "请先完成或暂停当前操作。"; return false; }
+            if (!TryUseGameRoot(folder, out var failure))
+            {
+                Download.Status = StatusText = DiagnosisText = failure ?? "无法使用此目录。";
+                return false;
+            }
+            Download.Status = "已选择游戏目录：" + GameRoot;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "选择或保存游戏目录失败");
+            Download.Status = StatusText = "选择或保存游戏目录失败：" + ErrorText.Describe(ex);
+            return false;
+        }
+    }
+
+    private Task<bool> ConfirmGameRootAsync(string folder)
+    {
+        var confirmed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AskConfirm("切换游戏目录", "立即保存此位置；旧目录和其中的文件保持原状。", folder + (Launcher.Application.Diagnostics.DiskSpaceProbe.FreeBytes(folder) is {} free ? $"\n可用空间：{free/1073741824d:F1} GB" : ""), "使用此目录",
+            () => confirmed.TrySetResult(true), onCancel: () => confirmed.TrySetResult(false));
+        return confirmed.Task;
     }
 
     // ── 自更新 ───────────────────────────────────────────────────────────
@@ -560,7 +615,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _confirmDeleteManagedJava;
     [ObservableProperty] private string _confirmJavaCleanupText = string.Empty;
 
-    private Action? _confirmAction;
+    private Action? _confirmAction, _cancelAction;
     [ObservableProperty] private bool _confirmShowCancel = true;
 
     /// <summary>确认按钮是不是「删除」这类不可挽回的动作——是的话按钮画成红底白字。</summary>
@@ -570,7 +625,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnConfirmDetailChanged(string value) => OnPropertyChanged(nameof(HasConfirmDetail));
 
-    private void AskConfirm(string title, string message, string detail, string okText, Action? action = null, bool showCancel = true, bool danger = false)
+    private void AskConfirm(string title, string message, string detail, string okText, Action? action = null, bool showCancel = true, bool danger = false, Action? onCancel = null)
     {
         ConfirmOffersJavaCleanup=false;
         ConfirmDeleteManagedJava=false;
@@ -580,6 +635,8 @@ public sealed partial class MainViewModel : ObservableObject
         ConfirmOkText = okText;
         ConfirmShowCancel = showCancel;
         ConfirmIsDanger = danger;
+        _cancelAction?.Invoke();
+        _cancelAction = onCancel;
         _confirmAction = action;
         IsConfirmOpen = true;
         _logger.LogInformation("确认气泡：{Title}，IsConfirmOpen={Open}，Detail 长度 {Length}",
@@ -590,6 +647,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ConfirmOk()
     {
         IsConfirmOpen = false;
+        _cancelAction = null;
         var action = _confirmAction;
         _confirmAction = null;
         action?.Invoke();
@@ -598,6 +656,9 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ConfirmCancel()
     {
+        var cancel = _cancelAction;
+        _cancelAction = null;
+        cancel?.Invoke();
         IsConfirmOpen = false;
         _confirmAction = null;
     }

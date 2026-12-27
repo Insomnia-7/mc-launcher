@@ -86,8 +86,10 @@ internal static class ExperienceUiChecks
         model.UnlockModUpdateCommand.Execute("test.jar");model.UpdateChannel="测试版";check("更新频道明确区分测试版与正式版",model.ModUpdateReleaseChannel=="beta");model.UpdateChannel="正式版";
         capture("instance-history",true);
         model.CloseExperienceCommand.Execute(null);model.IsInstanceSection=false;var vm=model.Download;vm.SelectedCategory=vm.Categories.First(c=>c.Category==DownloadCategory.MinecraftVersion);vm.SelectVersionCommand.Execute(new VersionItem("1.21.4","release",DateTimeOffset.UtcNow));
+        model.SetTaskFilterCommand.Execute("pause");
         var sidebarTasksBefore=model.SidebarTaskCount;resources.PendingDownload=new(TaskCreationOptions.RunContinuationsAsynchronously);var running=vm.InstallVersionCommand.ExecuteAsync(null);Until(()=>model.DurableTasks.Any(t=>t.CanPause));
-        model.OpenTaskCenterCommand.Execute(null);check("运行任务同步侧栏真实计数",model.SidebarTaskCount==sidebarTasksBefore+1&&window.FindControl<Border>("SidebarTaskBadge")!.IsVisible);var task=model.DurableTasks.Single(t=>t.CanPause);model.PauseDurableTaskCommand.Execute(task);Wait(running);
+        check("安装自动打开下载进度并显示当前任务",model.IsTaskPage && !model.ShowsTaskHistory && model.TaskFilter == "all" && model.VisibleDurableTasks.Any(t => t.CanPause) && vm.FooterStatus.Contains("已加入下载进度"));
+        check("运行任务同步侧栏真实计数",model.SidebarTaskCount==sidebarTasksBefore+1&&window.FindControl<Border>("SidebarTaskBadge")!.IsVisible);var task=model.DurableTasks.Single(t=>t.CanPause);model.PauseDurableTaskCommand.Execute(task);Wait(running);
         check("任务中心可暂停安装并恢复操作入口",task.CanResume&&!model.IsBusy&&!vm.IsBusy&&task.StateText.Contains("暂停"));
         check("暂停任务仍计入侧栏未完成数量",model.SidebarTaskCount==sidebarTasksBefore+1);
         resources.PendingDownload=null;Wait(model.ResumeDurableTaskCommand.ExecuteAsync(task));check("任务中心恢复原任务并完成安装",task.Record.State==DurableTaskState.Completed);

@@ -54,6 +54,7 @@ internal static class Program
         if(args.Contains("--gray-native"))return ShellNativeChecks.Start(root,gray:true);
         if(args.Contains("--motion-preview-native"))return ShellNativeChecks.Start(root,preview:true);
         if(args.Contains("--workbench-native"))return ShellNativeChecks.Start(root,workbench:true);
+        if(args.Contains("--real-install-fabric"))return RealGameChecks.Start(root, installOnly:true);
         if(args.Contains("--real-game"))return RealGameChecks.Start(root);
         if(args.Contains("--redesign-native"))return ShellNativeChecks.Start(root,redesign:true);
         if(args.Contains("--showcase-native"))return ShellNativeChecks.Start(root,showcase:true);
@@ -151,6 +152,49 @@ internal static class Program
             if(args.Contains("--navigation-fixes")){NavigationFixChecks.Run(model,window,Pump,Check,Capture);PageMotionChecks.Run(model,window,Pump,Check,()=>http.Requests);Check("导航修复无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} navigation fix checks passed");return 0;}
             if(args.Contains("--workbench-consistency")){WorkbenchChecks.Consistency(model,window,Pump,Check,Capture);Check("所有A页面无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} workbench consistency checks passed");return 0;}
             if(args.Contains("--workbench-manage")){ModWorkbenchUiChecks.Run(model,window,workbenchFixture,Pump,Check,Capture,Click,root);MaintenanceUiChecks.Run(window,Pump,Check,Capture);ModpackUpgradeUiChecks.Run(model,window,Pump,Check,Capture,root);SettingsSyncUiChecks.Run(model,window,Pump,Check,Capture,root);Check("实例管理无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} workbench management checks passed");return 0;}
+            if(args.Contains("--first-install"))
+            {
+                Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT", null);
+                var target = Directory.CreateDirectory(Path.Combine(root, "首次安装")).FullName;
+                var vm = model.Download;
+                model.ShowDownloadsCommand.Execute(null);
+                Pump(100);
+                vm.SelectVersionCommand.Execute(new VersionItem("1.21.4", "release", DateTimeOffset.UtcNow));
+                foreach (var marker in new[] { "saves", "mods", "versions" })
+                {
+                    var external = Path.Combine(root, "external-" + marker);
+                    Directory.CreateDirectory(Path.Combine(external, marker));
+                    model.GameFolderPicker = (_, _) => Task.FromResult<string?>(external);
+                    var blocked = vm.InstallVersionCommand.ExecuteAsync(null);
+                    PumpUntil(() => blocked.IsCompleted, 3000);
+                    Check("保护外部目录 " + marker, vm.FooterStatus.Contains("外部游戏库") &&
+                        !model.TryUseGameRoot(external, out _) && !File.Exists(Path.Combine(external, ".fangyu-library")) &&
+                        !model.IsConfirmOpen && !model.DurableTasks.Any());
+                }
+                model.GameFolderPicker = (_, _) => throw new IOException("picker failure");
+                var failed = vm.InstallVersionCommand.ExecuteAsync(null);
+                PumpUntil(() => failed.IsCompleted, 3000);
+                Check("目录选择异常可见且能重试", vm.FooterStatus.Contains("失败") && vm.InstallVersionCommand.CanExecute(null));
+                var changed = Directory.CreateDirectory(Path.Combine(root, "changed")).FullName;
+                model.GameFolderPicker = (_, _) => Task.FromResult<string?>(changed);
+                var stale = vm.InstallVersionCommand.ExecuteAsync(null);
+                Directory.CreateDirectory(Path.Combine(changed, "mods"));
+                model.ConfirmOkCommand.Execute(null);
+                PumpUntil(() => stale.IsCompleted, 3000);
+                Check("确认时重新验证目录", vm.FooterStatus.Contains("外部游戏库") && !File.Exists(Path.Combine(changed, ".fangyu-library")) && !model.DurableTasks.Any());
+                model.GameFolderPicker = (_, _) => Task.FromResult<string?>(target);
+                var pending = vm.InstallVersionCommand.ExecuteAsync(null);
+                Check("未确认目录时等待，不创建任务", model.IsConfirmOpen && !pending.IsCompleted && !model.DurableTasks.Any());
+                model.ConfirmCancelCommand.Execute(null);
+                PumpUntil(() => pending.IsCompleted, 3000);
+                Check("取消后显示原因且未安装", vm.FooterStatus.Contains("已取消") && !model.DurableTasks.Any());
+                var retry = vm.InstallVersionCommand.ExecuteAsync(null);
+                model.ConfirmOkCommand.Execute(null);
+                PumpUntil(() => retry.IsCompleted, 5000);
+                retry.GetAwaiter().GetResult();
+                Check("确认后自动在新目录安装一次", model.IsTaskPage && model.DurableTasks.Count == 1 && Directory.Exists(Path.Combine(target, "versions", "1.21.4")));
+                return 0;
+            }
             if(args.Contains("--workbench-catalog")){VersionInstallChecks.Run(model,window,installFixture,Pump,Check,Capture,Click);ResourceCenterChecks.Run(model,window,resourceFixture,Pump,Check,Capture,Click);CatalogScrollChecks.Run(model,window,resourceFixture,Pump,Check,Capture);Check("安装与资源无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} workbench catalog checks passed");return 0;}
             if(args.Contains("--workbench-account")){ExperienceUiChecks.Run(model,window,appearanceFixture,resourceFixture,Pump,Check,Capture,root);SkinPreviewChecks.Run(root,Check,Pump);LauncherUpdateUiChecks.Run(window,Pump,Check,Capture);Check("账号与设置无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} workbench account checks passed");return 0;}
             if(args.Contains("--workbench")){HomeUiChecks.Run(model,window,services.GetRequiredService<MultiplayerFixture>(),launch,Pump,Check,Capture,Click,()=>http.Requests,root);Check("A 主页和实例无绑定错误",log.Errors.Count==0);Console.WriteLine($"{passed} workbench home checks passed");return 0;}

@@ -18,10 +18,10 @@ internal static class RealGameChecks
 {
     [DllImport("user32.dll")] private static extern bool PostMessage(nint hwnd,uint message,nint wParam,nint lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
-    public static int Start(string root)
+    public static int Start(string root, bool installOnly = false)
     {
         Environment.SetEnvironmentVariable("MCLAUNCHER_HOME",Path.Combine(root,"data"));
-        Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT",Path.Combine(root,"game"));
+        Environment.SetEnvironmentVariable("MCLAUNCHER_GAME_ROOT", installOnly ? null : Path.Combine(root,"game"));
         Directory.CreateDirectory(Path.Combine(root,"game"));
         AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();AppPaths.EnsureCreated();
         var observer=new ObservedLauncher();using var services=LauncherServices.Create(s=>s.AddSingleton<IProcessLauncher>(observer));
@@ -34,13 +34,34 @@ internal static class RealGameChecks
             {
                 model.CreateInstanceCommand.Execute(null);
                 model.OfflineName="FangyuAcceptance";
-                var version=Environment.GetEnvironmentVariable("FANGYU_REAL_GAME_VERSION")??"26.3";
-                var project=Environment.GetEnvironmentVariable("FANGYU_REAL_MODPACK_PROJECT");
+                var version=installOnly ? "26.4.1" : Environment.GetEnvironmentVariable("FANGYU_REAL_GAME_VERSION")??"26.3";
+                var project=installOnly ? null : Environment.GetEnvironmentVariable("FANGYU_REAL_MODPACK_PROJECT");
                 if(project is null)
                 {
                     model.Download.SelectVersionCommand.Execute(new VersionItem(version,"release",DateTimeOffset.UtcNow));
                     Check("发现资源可配置指定游戏版本",model.Download.IsVersionConfiguration&&model.Download.SelectedVersion?.Id==version);
-                    Check("隔离游戏目录已确认且可写",!model.HasGameRootProblem);
+                    if (!installOnly) Check("隔离游戏目录已确认且可写",!model.HasGameRootProblem);
+                    if (installOnly)
+                    {
+                        var vm = model.Download;
+                        vm.ChooseInstallLoaderCommand.Execute(vm.InstallLoaders.Single(x => x.Kind == Launcher.Domain.Loaders.LoaderKind.Fabric));
+                        for (var i = 0; vm.IsLoadingLoaderVersions && i < 600; i++) await Task.Delay(100);
+                        Check("Fabric 0.20.1 可用 " + vm.LoaderVersionStatus, vm.InstallLoaderVersions.Contains("0.20.1"));
+                        vm.SelectedInstallLoaderVersion = "0.20.1";
+                        model.SetTaskFilterCommand.Execute("fail");
+                        var folder = Path.Combine(root, "game");
+                        model.GameFolderPicker = (_, _) => Task.FromResult<string?>(folder);
+                        var installing = vm.InstallVersionCommand.ExecuteAsync(null);
+                        Check("首次安装等待目录确认", model.IsConfirmOpen && !installing.IsCompleted);
+                        model.ConfirmOkCommand.Execute(null);
+                        await installing;
+                        Check("已使用指定的新目录", model.GameRoot == folder);
+                        Check("已打开全部进行中任务", model.IsTaskPage && model.TaskFilter == "all");
+                        Check("真实安装完成 " + vm.Status, model.DurableTasks.Single().Record.State == Launcher.Application.Operations.DurableTaskState.Completed);
+                        Check("实例显示目标 Fabric 和游戏版本", model.Instances.Any(i => i.VersionId.Contains(version) && i.VersionId.Contains("0.20.1")));
+                        exit = 0;
+                        return;
+                    }
                     Console.WriteLine("Installing real game in isolated D: directory...");
                     await model.Download.InstallVersionCommand.ExecuteAsync(null);
                     Check("真实游戏安装完成且出现在实例列表",model.Instances.Any(i=>i.VersionId==version));

@@ -508,11 +508,29 @@ public sealed partial class MainViewModel
     private async Task<DurableTaskRecord?> QueueExperienceTaskAsync(DurableTaskRequest request)
 
     {
-        if(ExperienceBusy){ExperienceHint="请等待实例管理完成。";return null;}
+        var version = request.Kind == "version";
+        if (version && !AppPaths.IsGameRootConfirmed && !ExperienceBusy && !DataRestartRequired)
+        {
+            if (!await PickGameRootAsync()) return null;
+            request = request with { GameRoot = GameRoot };
+        }
+        if (ExperienceBusy) { Download.Status = ExperienceHint = "请等待实例管理完成。"; return null; }
+        if (DataRestartRequired) { Download.Status = ExperienceHint = "数据位置已更改，请退出并重新打开启动器后继续。"; return null; }
         if (request.Kind is not ("world-backup" or "world-restore" or "repair") && !RefreshGameRootHealth())
-        { ExperienceHint = Download.Status = GameRootProblem; if (!AppPaths.IsGameRootConfirmed) await ChooseGameRootAsync(); return null; }
-        if (DataRestartRequired) { ExperienceHint = "数据位置已更改，请退出并重新打开启动器后继续。"; return null; }
-        var task=_tasks.Add(request);ExperienceHint="已保存任务："+request.Title;
+        {
+            ExperienceHint = Download.Status = GameRootProblem;
+            if (!version && !AppPaths.IsGameRootConfirmed) await ChooseGameRootAsync();
+            return null;
+        }
+        var task = _tasks.Add(request);
+        ExperienceHint = "已保存任务：" + request.Title;
+        if (version)
+        {
+            Download.Status = "已加入下载进度：" + request.Title;
+            ShowsTaskHistory = false;
+            TaskFilter = "all";
+            OpenTaskCenter();
+        }
         if(_tasks.ActiveId is null&&!IsBusy&&!Download.IsBusy)
         {
             await _tasks.RunAsync(task.Id);

@@ -1,6 +1,6 @@
 # 方隅 · 源码
 
-当前 Windows 版本：`1.0.0-preview.27`。
+当前 Windows 版本：`1.0.0-preview.31`。
 
 Minecraft Java 版启动器。C# / .NET 10 / Avalonia 12，当前优先开发和验收 Windows 单文件版本。
 

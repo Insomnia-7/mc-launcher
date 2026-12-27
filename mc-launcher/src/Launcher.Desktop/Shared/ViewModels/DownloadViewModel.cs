@@ -337,9 +337,9 @@ public sealed partial class DownloadViewModel : ObservableObject
     partial void OnSelectedCategoryChanged(CategoryItem? value)
     {
         OnPropertyChanged(nameof(IsVersionMode));
-        OnPropertyChanged(nameof(FooterStatus));
         OnPropertyChanged(nameof(IsVersionList));
         OnPropertyChanged(nameof(IsVersionConfiguration));
+        OnPropertyChanged(nameof(FooterStatus));
         OnPropertyChanged(nameof(InstallGameVersion));
         OnPropertyChanged(nameof(ShowsBrowseControls));
         OnPropertyChanged(nameof(DiscoverHeading));
@@ -453,6 +453,7 @@ public sealed partial class DownloadViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsVersionList));
         OnPropertyChanged(nameof(IsVersionConfiguration));
+        OnPropertyChanged(nameof(FooterStatus));
         OnPropertyChanged(nameof(InstallGameVersion));
         OnPropertyChanged(nameof(ShowsBrowseControls));
         OnPropertyChanged(nameof(DiscoverHeading));
@@ -689,7 +690,12 @@ public sealed partial class DownloadViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanInstallVersion))]
     private async Task InstallVersionAsync()
     {
-        if(QueueTask is not null)try{if(await QueueSelectedVersionAsync())return;}catch(Exception ex){Status=DescribeFailure("安装准备失败：",ex);return;}
+        if (QueueTask is not null)
+        {
+            Status = "正在准备安装…";
+            try { if (await QueueSelectedVersionAsync()) return; }
+            catch (Exception ex) { Status = DescribeFailure("安装准备失败：", ex); return; }
+        }
         using var operation = Launcher.Application.Operations.GameOperationCoordinator.Shared.TryEnter(_gameRoot(), "安装游戏版本");
         if (operation is null) { Status = Launcher.Application.Operations.GameOperationCoordinator.Shared.BusyMessage(_gameRoot()); return; }
         if (SelectedVersion is not { } version || !CanInstallVersion()) return;
